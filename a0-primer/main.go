@@ -18,7 +18,7 @@ import (
 func main() {
 
 	// SumFromFile test
-	sum, err := primer.SumFromFile("../data/numbers.txt")
+	sum, err := primer.SumFromFile("./data/numbers.txt")
 	if err != nil {
 		fmt.Println("Error:", err)
 	} else {
