@@ -42,8 +42,18 @@ func SumFromFile(filename string) (int, error) {
 // RunConcurrently should run the given function n times concurrently.
 func RunConcurrently(n int, f func()) {
 	// TODO: Your code here
-}
+	var wg sync.WaitGroup
 
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			f()
+		}()
+	}
+
+	wg.Wait()
+}
 // SafeIncrement should increment the given counter safely using a mutex.
 func SafeIncrement(counter *int, mu *sync.Mutex) {
 	// TODO: Your code here

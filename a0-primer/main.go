@@ -5,10 +5,10 @@ package main
 
 import (
 	"cs351/a0-primer/primer" // Import our package "primer"
-	"fmt"
+	// "fmt"
 	// commented out until needed for later tests
 	// "sync"
-	// "time"
+	"time"
 )
 
 // The entry point of a Go program should be the main function of main package.
@@ -18,17 +18,16 @@ import (
 func main() {
 
 	// SumFromFile test
-	sum, err := primer.SumFromFile("./data/numbers.txt")
-	if err != nil {
-		fmt.Println("Error:", err)
-	} else {
-		fmt.Printf("Welcome to CS%d!\n", sum)
-	}
+	// sum, err := primer.SumFromFile("./data/numbers.txt")
+	// if err != nil {
+	// 	fmt.Println("Error:", err)
+	// } else {
+	// 	fmt.Printf("Welcome to CS%d!\n", sum)
+	// }
 
 	// RunConcurrently test
-	/*
 		primer.RunConcurrently(5, func() { time.Sleep(time.Second) })
-	*/
+	
 
 	// SafeIncrement test
 	/*
