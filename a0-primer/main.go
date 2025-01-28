@@ -7,7 +7,7 @@ import (
 	"cs351/a0-primer/primer" // Import our package "primer"
 	"fmt"
 	// commented out until needed for later tests
-	 "sync"
+	// "sync"
 	"time"
 )
 
@@ -45,10 +45,10 @@ func main() {
 
 	// Ticker test
 	
-		// ticker := primer.Ticker(1 * time.Second)
-		// for {
-		// 	<-ticker
-		// 	fmt.Println("Tick") // Should print "Tick" every second.
-		// }
+		ticker := primer.Ticker(1 * time.Second)
+		for {
+			<-ticker
+			fmt.Println("Tick") // Should print "Tick" every second.
+		}
 	
 }

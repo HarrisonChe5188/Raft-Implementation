@@ -59,13 +59,12 @@ func SafeIncrement(counter *int, mu *sync.Mutex) {
 // Ticker returns a channel that sends a signal every `d` duration.
 func Ticker(d time.Duration) chan struct{} {
 	// TODO: Your code here
-	ch := make(chan struct{})
+	ch := make(chan struct{}) 
 	go func() {
-		ticker := time.NewTicker(d)
-		defer ticker.Stop()
-		for range ticker.C {
-			ch <- struct{}{}
+		for {
+			time.Sleep(d) // wait for the specified duration
+			ch <- struct{}{} // send an empty signal on the channel
 		}
 	}()
-	return ch 
+	return ch
 }
