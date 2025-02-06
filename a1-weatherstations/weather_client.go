@@ -21,7 +21,7 @@ type TemperatureResponse struct {
 // GetWeatherData fetches the temperature reading for a given weather station ID over RPC
 func GetWeatherData(client *rpc.Client, id int) (float64, error) {
 	// TODO: Your code here
-	req := TemperatureRequest{StationID: strconv.Itoa(id)}
+	req := TemperatureRequest{strconv.Itoa(id)}
 	var res TemperatureResponse
 
 	err := client.Call("WeatherService.GetTemperature", req, &res)
