@@ -4,6 +4,8 @@ import (
 	"log"
 	"math"
 	"net/rpc"
+	"strconv"
+
 )
 
 // TemperatureRequest represents an RPC request with a station ID
@@ -19,8 +21,15 @@ type TemperatureResponse struct {
 // GetWeatherData fetches the temperature reading for a given weather station ID over RPC
 func GetWeatherData(client *rpc.Client, id int) (float64, error) {
 	// TODO: Your code here
+	req := TemperatureRequest{StationID: strconv.Itoa(id)}
+	var res TemperatureResponse
 
-	return math.NaN(), nil
+	err := client.Call("WeatherService.GetTemperature", req, &res)
+	if err != nil {
+		return math.NaN(), err
+	}
+
+	return res.Temperature, nil
 }
 
 // Test GetWeatherData implementation
