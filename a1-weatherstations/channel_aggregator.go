@@ -1,7 +1,10 @@
 package main
 
 import (
+	"log"
+	"math"
 	"net/rpc"
+	"time"
 )
 
 // Channel-based aggregator that reports the global average temperature periodically
@@ -18,5 +21,39 @@ func channelAggregator(
 	quit chan struct{},
 	client *rpc.Client,
 ) {
-	// TODO: Your code here.
+	ticker := time.NewTicker(time.Duration(averagePeriod) * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-quit:
+			return
+		case <-ticker.C:
+			tempChan := make(chan float64, k)
+			for i := 1; i <= k; i++ {
+				go func(stationID int) {
+					if temp, err := GetWeatherData(client, stationID); err == nil {
+						tempChan <- temp
+					}
+				}(i)
+			}
+
+			// Collect results with a timeout
+			time.Sleep(time.Duration(averagePeriod) * time.Second)
+			close(tempChan) // Close the channel after waiting
+
+			var sum float64
+			var count int
+			for temp := range tempChan {
+				sum += temp
+				count++
+			}
+
+			if count > 0 {
+				out <- sum / float64(count)
+			} else {
+				out <- math.NaN()
+			}
+		}
+	}
 }
