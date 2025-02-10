@@ -114,10 +114,10 @@ func getTestRPCClient(port int) (*rpc.Client, error) {
 func TestGetWeatherData(t *testing.T) {
 	// Start the mock RPC server
 	shutdownChan := make(chan struct{})
-	go startMockRPCServer(shutdownChan, 1000, defaultTemperatureHandler)
+	go startMockRPCServer(shutdownChan, 51000, defaultTemperatureHandler)
 	defer close(shutdownChan)
 
-	client, err := getTestRPCClient(1000)
+	client, err := getTestRPCClient(51000)
 	if err != nil {
 		t.Fatalf("Failed to connect to test RPC server: %v", err)
 	}
@@ -169,10 +169,13 @@ func testBasic(
 	aggregatorFunc func(int, float64, chan float64, chan struct{}, *rpc.Client),
 ) {
 	shutdownChan := make(chan struct{})
-	go startMockRPCServer(shutdownChan, 1001, defaultTemperatureHandler)
+	go startMockRPCServer(shutdownChan, 51001, defaultTemperatureHandler)
 	defer close(shutdownChan)
 
-	client, _ := getTestRPCClient(1001)
+	client, err := getTestRPCClient(51001)
+	if err != nil {
+		t.Fatalf("Failed to connect to test RPC server: %v", err)
+	}
 	defer client.Close()
 
 	out := make(chan float64)
@@ -210,10 +213,13 @@ func testNaN(
 	aggregatorFunc func(int, float64, chan float64, chan struct{}, *rpc.Client),
 ) {
 	shutdownChan := make(chan struct{})
-	go startMockRPCServer(shutdownChan, 1002, customTemperatureHandlerNoResponse)
+	go startMockRPCServer(shutdownChan, 51002, customTemperatureHandlerNoResponse)
 	defer close(shutdownChan)
 
-	client, _ := getTestRPCClient(1002)
+	client, err := getTestRPCClient(51002)
+	if err != nil {
+		t.Fatalf("Failed to connect to test RPC server: %v", err)
+	}
 	defer client.Close()
 
 	out := make(chan float64)
@@ -244,10 +250,13 @@ func testBatch(
 	aggregatorFunc func(int, float64, chan float64, chan struct{}, *rpc.Client),
 ) {
 	shutdownChan := make(chan struct{})
-	go startMockRPCServer(shutdownChan, 1003, customTemperatureHandlerDelay)
+	go startMockRPCServer(shutdownChan, 51003, customTemperatureHandlerDelay)
 	defer close(shutdownChan)
 
-	client, _ := getTestRPCClient(1003)
+	client, err := getTestRPCClient(51003)
+	if err != nil {
+		t.Fatalf("Failed to connect to test RPC server: %v", err)
+	}
 	defer client.Close()
 
 	out := make(chan float64)
@@ -285,10 +294,13 @@ func testQuit(
 ) {
 
 	shutdownChan := make(chan struct{})
-	go startMockRPCServer(shutdownChan, 1004, defaultTemperatureHandler)
+	go startMockRPCServer(shutdownChan, 51004, defaultTemperatureHandler)
 	defer close(shutdownChan)
 
-	client, _ := getTestRPCClient(1004)
+	client, err := getTestRPCClient(51004)
+	if err != nil {
+		t.Fatalf("Failed to connect to test RPC server: %v", err)
+	}
 	defer client.Close()
 
 	out := make(chan float64)
