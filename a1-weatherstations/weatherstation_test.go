@@ -114,10 +114,10 @@ func getTestRPCClient(port int) (*rpc.Client, error) {
 func TestGetWeatherData(t *testing.T) {
 	// Start the mock RPC server
 	shutdownChan := make(chan struct{})
-	go startMockRPCServer(shutdownChan, 1000, defaultTemperatureHandler)
+	go startMockRPCServer(shutdownChan, 2000, defaultTemperatureHandler)
 	defer close(shutdownChan)
 
-	client, err := getTestRPCClient(1000)
+	client, err := getTestRPCClient(2000)
 	if err != nil {
 		t.Fatalf("Failed to connect to test RPC server: %v", err)
 	}
