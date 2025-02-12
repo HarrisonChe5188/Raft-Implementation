@@ -15,8 +15,10 @@ func channelAggregator(
 	quit chan struct{},
 	client *rpc.Client,
 ) {
-	ticker := time.NewTicker(time.Duration(averagePeriod * float64(time.Millisecond) * 100))
 
+
+	ticker := time.NewTicker(time.Duration(averagePeriod * float64(time.Second)))
+	
 	for {
 		select {
 		case <-quit:
