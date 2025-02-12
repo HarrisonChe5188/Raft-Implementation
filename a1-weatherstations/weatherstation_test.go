@@ -108,6 +108,7 @@ func startMockRPCServer(shutdownChan chan struct{}, port int, handler func(req T
 
 // getTestRPCClient connects to the mock RPC server.
 func getTestRPCClient(port int) (*rpc.Client, error) {
+	time.Sleep(1 * time.Second)
 	return rpc.Dial("tcp", fmt.Sprintf("localhost:%d", port))
 }
 
