@@ -15,7 +15,7 @@ func channelAggregator(
 	quit chan struct{},
 	client *rpc.Client,
 ) {
-	ticker := time.NewTicker(time.Duration(averagePeriod * float64(time.Second)))
+	ticker := time.NewTicker(time.Duration(averagePeriod * float64(time.Millisecond) * 100))
 
 	for {
 		select {
@@ -32,7 +32,6 @@ func channelAggregator(
 					defer wg.Done()
 				
 					temp, err := GetWeatherData(client, stationID)
-					fmt.Println(temp)
 
 					if err == nil {
 						responses <- temp
