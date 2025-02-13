@@ -15,40 +15,39 @@ func channelAggregator(
 	client *rpc.Client,
 ) {
 	ticker := time.NewTicker(time.Duration(averagePeriod * float64(time.Second)))
+	sum := 0.0
+	stationCount := 0 // Num of stations in a cluster
+	clusterID := 0
+
+	responsesChannel := make(chan struct {
+        temp float64
+        err  error
+        clusterID int
+    })
 	
+	go callStations(k, client, responsesChannel, clusterID)
+
 	for {
 		select {
 		case <-quit:
 			return // Exit immediately on quit signal
 		case <-ticker.C:
-			responses := make(chan float64, k) // Buffered channel to avoid blocking goroutines
-
-			// Launch goroutines to fetch temperatures
-			for i := 0; i < k; i++ {
-				go func(stationID int) {
-				
-					temp, err := GetWeatherData(client, stationID)
-
-					if err == nil {
-						responses <- temp
-					} 
-				}(i)
-			}
-
-			// Compute the average temperature
-			sum, count := 0.0, 0
-			for temp := range responses {
-				sum += temp
-				count++
-				fmt.Println(sum)
-				fmt.Println(count)
-			}
-
-			if count > 0 {
-				out <- sum / float64(count)
-			} else {
-				out <- math.NaN()
-			}
+			
 		}
+	}
+}
+
+func callStations(k int, client *rpc.Client, responsesChannel chan struct{temp float64; err error; clusterID int}, clusterID int) {
+	for i := 0; i < k; i++ {
+		go func(stationID int) {
+			temp, err := GetWeatherData(client, stationID)
+			if err == nil {
+				responsesChannel <- struct {
+					temp float64
+					err error
+					clusterID int
+				}{temp, err, clusterID}
+			} 
+		}(i)
 	}
 }
