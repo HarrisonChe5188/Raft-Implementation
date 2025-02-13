@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"math"
 	"net/rpc"
-	"sync"
 	"time"
 )
 
@@ -15,8 +14,6 @@ func channelAggregator(
 	quit chan struct{},
 	client *rpc.Client,
 ) {
-
-
 	ticker := time.NewTicker(time.Duration(averagePeriod * float64(time.Second)))
 	
 	for {
