@@ -1,7 +1,9 @@
 package main
 
 import (
+	"sync"
 	"net/rpc"
+	"time"
 )
 
 // Mutex-based aggregator that reports the global average temperature periodically
@@ -18,5 +20,20 @@ func mutexAggregator(
 	quit chan struct{},
 	client *rpc.Client,
 ) {
-	// TODO: Your code here.
+	ticker := time.NewTicker(time.Duration(averagePeriod * float64(time.Second)))
+	sum := 0.0
+	stationCount := 0 // Num of stations in a cluster
+	clusterID := 0
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+
+	for {
+		select {
+		case <-quit:
+			return
+		case <-ticker.C
+		
+		}
+	}
+
 }
