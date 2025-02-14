@@ -4,6 +4,7 @@ import (
 	"sync"
 	"net/rpc"
 	"time"
+	"math"
 )
 
 // Mutex-based aggregator that reports the global average temperature periodically
@@ -23,8 +24,10 @@ func mutexAggregator(
 	ticker := time.NewTicker(time.Duration(averagePeriod * float64(time.Second)))
 	sum := 0.0
 	stationCount := 0 
-	clusterID := 0
-	currentClusterID := 0
+	var clusterID int64 = 0
+	var currentClusterID int64 = 0
+	var flag bool = true
+
 	var mu sync.Mutex
 	var wg sync.WaitGroup
 
@@ -33,32 +36,21 @@ func mutexAggregator(
 		case <-quit:
 			return
 		case <-ticker.C:
+			mu.Lock()
 			if stationCount != 0 {
 				out <- sum / float64(stationCount)
 			} else {
 				out <- math.NaN()
 			}
 			clusterID++
+			currentClusterID++
 			sum = 0.0
+			flag = true
 			stationCount = 0
-			go callStations() 
-		}
-	}
+			mu.Unlock()
+
+		
 }
 
-func callStations(){
-	for i := 0 ; i < k; i++{
-		wg.Add(1)
-		go func (stationID int, sum *float64, stationCount *int, clusterID int64, currentClusterID *int64, mu *sync.Mutex){
-			temp, err := GetWeatherData(client, id)
-			(mu).Lock()
-			if (err ==  nil and *currentClusterID == clusterID){
-				*sum += temp
-				*stationCount++
-			}
-			(mu).Unlock()
-		}(i, &sum, &stationCount, clusterID, &currentClusterID, &mu)
-	}
-}
 
 
