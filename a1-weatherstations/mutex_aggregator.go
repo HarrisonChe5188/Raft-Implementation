@@ -33,23 +33,45 @@ func mutexAggregator(
 
 	for {
 		select {
-		case <-quit:
+		case <-quit: // Quit
 			return
-		case <-ticker.C:
+		
+		case <-ticker.C: // Tells us to reset and prep everythng for the next avg period of secs
 			mu.Lock()
+			
 			if stationCount != 0 {
 				out <- sum / float64(stationCount)
 			} else {
 				out <- math.NaN()
 			}
+
 			clusterID++
 			currentClusterID++
 			sum = 0.0
-			flag = true
 			stationCount = 0
+			flag = true
 			mu.Unlock()
 
-		
+		default: // Default case of recieving temps from stations and then adding them to the count for later use
+			if flag {
+				for i := 0 ; i < k; i++{
+					wg.Add(1)
+					go callStationsMutex(i, &sum, &stationCount, clusterID, &currentClusterID, &mu, client)	// Calls and sums up the temps
+				}
+			}
+			flag = false
+		}
+	}
+}
+
+func callStationsMutex(stationID int, sum *float64, stationCount *int, clusterID int64, currentClusterID *int64, mu *sync.Mutex, client *rpc.Client){
+	temp, err := GetWeatherData(client, stationID)
+	(mu).Lock()
+	if (err ==  nil && *currentClusterID == clusterID){
+		*sum += temp
+		*stationCount++
+	}
+	(mu).Unlock()
 }
 
 

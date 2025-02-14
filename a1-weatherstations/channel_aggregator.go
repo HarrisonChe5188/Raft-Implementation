@@ -24,7 +24,7 @@ func channelAggregator(
         clusterID int
     })
 	
-	go callStations(k, client, responsesChannel, clusterID)
+	go callStations(k, client, responsesChannel, clusterID) // Calls stations to output temp
 
 	for {
 		select {
