@@ -64,7 +64,15 @@ func Wait(futures []*Future, n int, timeout time.Duration, filter func(interface
 		}(futures[i])
 	}
 
-
+	for i := 0; i < n; i++ { // N iterations as we only want the first n futures
+		select {
+		case res := <-ch:
+			results = append(results, res)    // Append our futures result to the slice we want to return
+			
+		case <-timer.C:    // Just return what we have when we reach timeout
+			return results
+		}
+	}
 	
 	return results
 }
