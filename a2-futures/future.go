@@ -50,13 +50,23 @@ func (f *Future) CloseFuture() {
 // whichever happens first.
 func Wait(futures []*Future, n int, timeout time.Duration, filter func(interface{}) bool) []interface{} {
 	// TODO: Your code here
+	var length int = len(futures)
 	results := make([]interface{}, 0, n)
-	ch := make(chan interface{}, len(futures))
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
+	ch := make(chan interface{}, length)  // A channel to send completed futures through
+	timer := time.NewTimer(timeout)  // Require a timer to judge when the timeout expires
+	defer timer.Stop()	
+
+
+	for i := 0; i < length; i++ {
+		go func(f *Future) {
+			res := f.GetResult()   // Go routines to GetResult for each future (or at least as many as we can) and send them through the channel
+			ch <- res
+		}(futures[i])
+	}
 
 	
-	return nil
+	
+	return results
 }
 
 // User Defined Function Logic
