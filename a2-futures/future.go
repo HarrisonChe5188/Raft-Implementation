@@ -50,6 +50,12 @@ func (f *Future) CloseFuture() {
 // whichever happens first.
 func Wait(futures []*Future, n int, timeout time.Duration, filter func(interface{}) bool) []interface{} {
 	// TODO: Your code here
+	results := make([]interface{}, 0, n)
+	ch := make(chan interface{}, len(futures))
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	
 	return nil
 }
 
