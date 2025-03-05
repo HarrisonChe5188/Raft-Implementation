@@ -59,12 +59,12 @@ func Wait(futures []*Future, n int, timeout time.Duration, filter func(interface
 
 	for i := 0; i < length; i++ {
 		go func(f *Future) {
-			res := f.GetResult()   // Go routines to GetResult for each future (or at least as many as we can) and send them through the channel
-			ch <- res
+			res := f.GetResult()   // Go routines to GetResult for each future and send them through the channel. 
+			ch <- res			   // We only want the first n futures, but we'll see if it's an issue.
 		}(futures[i])
 	}
 
-	
+
 	
 	return results
 }
