@@ -58,10 +58,17 @@ func Wait(futures []*Future, n int, timeout time.Duration, filter func(interface
 	defer timer.Stop()	
 
 
-	for i := 0; i < length; i++ {
+	for i := 0; i < length; i++ {// We only want the first n futures, but we'll see if it's an issue.
 		go func(f *Future) {
-			res := f.GetResult()   // Go routines to GetResult for each future and send them through the channel. 
-			ch <- res			   // We only want the first n futures, but we'll see if it's an issue.
+			result := futures[i].GetResult()  // Go routines to GetResult for each future and send them through the channel. 
+			if filter != nil {
+				if filter(result) { // Also realized we have to filter the result, hopefully this fixes teh bug
+					ch <- result
+				}
+			} 
+			
+			ch <- result
+			
 		}(futures[i])
 	}
 
