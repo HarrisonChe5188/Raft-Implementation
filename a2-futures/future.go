@@ -104,5 +104,13 @@ func GetWeatherData(client *rpc.Client, id int) *Future {
 // Should be used to keep only temperatures > 35 degrees Celsius.
 func heatWaveWarning(res interface{}) bool {
 	// TODO: Your code here
+	if data, ok := res.(WeatherDataResult); ok {
+		if data.Err != nil { // Ignore data with errors
+			return false 
+		}
+		if temp, ok := data.Value.(float64); ok {
+			return temp > 35
+		}
+	}
 	return false
 }
