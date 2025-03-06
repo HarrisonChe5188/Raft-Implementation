@@ -89,7 +89,14 @@ func GetWeatherData(client *rpc.Client, id int) *Future {
 		var response TemperatureResponse 
 		err := client.Call("WeatherService.GetTemperature", request, &response) // RPC call to retreive data, if there's error we will know and respond accordingly
 		
+		if err != nil { // If an erro occurs, complete the future with an err and nil val
+			future.CompleteFuture(WeatherDataResult{Value: nil, Err: err})
+			return 
+		}
+
+		future.CompleteFuture(WeatherDataResult{Value: response.Temperature, Err: nil})  //Case where future is completed succuccesffuly
 	}()
+
 	return future
 }
 
