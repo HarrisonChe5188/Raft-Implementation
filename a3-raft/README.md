@@ -12,7 +12,7 @@ You should follow the design in the [extended Raft paper](https://cs-people.bu.e
 
 You may find this [guide](https://thesquareplanet.com/blog/students-guide-to-raft/) useful, as well as this advice about [locking](https://cs-people.bu.edu/liagos/651-2022/labs/raft-locking.txt) and [structure](https://cs-people.bu.edu/liagos/651-2022/labs/raft-structure.txt) for concurrency. For a wider perspective, have a look at Paxos, Chubby, Paxos Made Live, Spanner, Zookeeper, Harp, Viewstamped Replication, and [Bolosky et al.](http://static.usenix.org/event/nsdi11/tech/full_papers/Bolosky.pdf) (Note: the student's guide was written several years ago. Make sure you understand why a particular implementation strategy makes sense before blindly following it!)
 
-This assignment is due in three parts. You must submit each part on the corresponding due date.
+This assignment is due in two parts. You must submit each part on the corresponding due date.
 
 ## Getting Started
 
