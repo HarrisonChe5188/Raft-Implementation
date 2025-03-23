@@ -77,12 +77,18 @@ func (rf *Raft) GetState() (int, bool) {
 // Field names must start with capital letters!
 type RequestVoteArgs struct {
 	// Your data here (3A, 3B).
+	Term         int   		  // candidates term
+	CandidateId  int 		  // candidate requesting vote
+	LastLogIndex int          // index of candidates last log entry
+	LastLogTerm  int		  // term of candidates last log entry
 }
 
 // Example RequestVote RPC reply structure.
 // Field names must start with capital letters!
 type RequestVoteReply struct {
 	// Your data here (3A).
+	Term        int		     // currentTerm, for candidate to update itself
+	VoteGranted bool         // true means candidate recieved vote
 }
 
 // Example RequestVote RPC handler.
