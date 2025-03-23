@@ -37,7 +37,7 @@ type ApplyMsg struct {
 
 // Logs
 type LogEntry struct {
-	term    int
+	Term    int
 	Command interface{}
 }
 
