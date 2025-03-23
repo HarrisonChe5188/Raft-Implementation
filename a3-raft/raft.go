@@ -37,7 +37,8 @@ type ApplyMsg struct {
 
 // Logs
 type LogEntry struct {
-	
+	term    int
+	Command interface{}
 }
 
 // A Go object implementing a single Raft peer.
