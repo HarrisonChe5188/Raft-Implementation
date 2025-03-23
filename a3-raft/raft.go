@@ -69,6 +69,10 @@ type Raft struct {
 	nextIndex  []int       	  // each server has an index of the next log entry to send to that server (initalized to leader last log index + 1)
 	matchIndex []int          // for eachentry known to be replicated on server (initialized to 0)
 
+	state             RaftState     // Follower, Candidate, or Leader
+	lastHeartbeat     time.Time     // time of last heartbeat received
+	electionTimeout   time.Duration // randomized election timeout
+	heartbeatInterval time.Duration // heartbeat interval for leaders
 }
 
 
@@ -200,7 +204,17 @@ func Make(peers []*labrpc.ClientEnd, me int, applyCh chan ApplyMsg) *Raft {
 	rf.applyCh = applyCh
 
 	// Your initialization code here (3A, 3B).
-	
+	rf.currentTerm = 0
+	rf.votedFor = -1
+	rf.log = make([]LogEntry, 0)
+	rf.commitIndex = 0
+	rf.lastApplied = 0
+	rf.state = Follower
+	rf.lastHeartbeat = time.Now()
+	// Set electionTimeout to a random duration between 300-500ms.
+	rf.electionTimeout = time.Duration(300+rand.Intn(200)) * time.Millisecond
+	// Heartbeat interval: 100ms (ensuring no more than 10 per second).
+	rf.heartbeatInterval = 100 * time.Millisecond
 	// start ticker goroutine to start elections.
 	go rf.ticker()
 
