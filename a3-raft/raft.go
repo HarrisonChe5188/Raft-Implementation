@@ -34,6 +34,14 @@ type ApplyMsg struct {
 	CommandIndex int
 }
 
+// Used to differentiate server states
+type RaftState string
+
+const (
+	Follower  RaftState = "Follower"
+	Candidate RaftState = "Candidate"
+	Leader    RaftState = "Leader"
+)
 
 // Logs
 type LogEntry struct {
@@ -62,6 +70,7 @@ type Raft struct {
 	matchIndex []int          // for eachentry known to be replicated on server (initialized to 0)
 
 }
+
 
 // Return currentTerm and whether this server
 // believes it is the leader.
@@ -94,6 +103,7 @@ type RequestVoteReply struct {
 // Example RequestVote RPC handler.
 func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 	// Your code here (3A, 3B).
+
 }
 
 // Example code to send a RequestVote RPC to a server.
@@ -187,9 +197,10 @@ func Make(peers []*labrpc.ClientEnd, me int, applyCh chan ApplyMsg) *Raft {
 	rf := &Raft{}
 	rf.peers = peers
 	rf.me = me
+	rf.applyCh = applyCh
 
 	// Your initialization code here (3A, 3B).
-
+	
 	// start ticker goroutine to start elections.
 	go rf.ticker()
 
