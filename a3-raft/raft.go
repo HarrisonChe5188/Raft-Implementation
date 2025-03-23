@@ -34,6 +34,12 @@ type ApplyMsg struct {
 	CommandIndex int
 }
 
+
+// Logs
+type LogEntry struct {
+	
+}
+
 // A Go object implementing a single Raft peer.
 type Raft struct {
 	mu    sync.Mutex          // Lock to protect shared access to this peer's state
@@ -44,6 +50,15 @@ type Raft struct {
 	// Your data here (3A, 3B).
 	// Look at the paper's Figure 2 for a description of what
 	// state a Raft server must maintain.
+	currentTerm int 		  // Latest term server has seen (initalized to 0 on first boot, increases monotonically)
+	votedFor    int			  // candidateId that recieved vote in current term (or null if none)
+	log 		[]LogEntry    // log entries
+	
+	commitIndex int        	  // index of highest log entry known to be committed
+	lastApplied int           // index of highest log entry applied to state machine
+
+	nextIndex  []int       	  // each server has an index of the next log entry to send to that server (initalized to leader last log index + 1)
+	matchIndex []int          // for eachentry known to be replicated on server (initialized to 0)
 
 }
 
