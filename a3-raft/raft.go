@@ -72,7 +72,7 @@ type Raft struct {
 	state             RaftState     // Follower, Candidate, or Leader
 	lastHeartbeat     time.Time     // time of last heartbeat received
 	electionTimeout   time.Duration // randomized election timeout
-	heartbeatInterval time.Duration // heartbeat interval for leaders
+	heartbeatInterval time.Duration //  interval for leaders to send heartbeast to followers
 }
 
 
@@ -107,7 +107,10 @@ type RequestVoteReply struct {
 // Example RequestVote RPC handler.
 func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 	// Your code here (3A, 3B).
-
+	rf.mu.Lock()
+	defer rf.mu.Unlock()
+	isLeader := (rf.state == Leader)
+	return rf.currentTerm, isLeader
 }
 
 // Example code to send a RequestVote RPC to a server.
@@ -211,10 +214,13 @@ func Make(peers []*labrpc.ClientEnd, me int, applyCh chan ApplyMsg) *Raft {
 	rf.lastApplied = 0
 	rf.state = Follower
 	rf.lastHeartbeat = time.Now()
+
 	// Set electionTimeout to a random duration between 300-500ms.
 	rf.electionTimeout = time.Duration(300+rand.Intn(200)) * time.Millisecond
+
 	// Heartbeat interval: 100ms (ensuring no more than 10 per second).
 	rf.heartbeatInterval = 100 * time.Millisecond
+	
 	// start ticker goroutine to start elections.
 	go rf.ticker()
 
