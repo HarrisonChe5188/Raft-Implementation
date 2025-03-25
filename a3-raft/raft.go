@@ -109,8 +109,39 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 	// Your code here (3A, 3B).
 	rf.mu.Lock()
 	defer rf.mu.Unlock()
-	isLeader := (rf.state == Leader)
-	return rf.currentTerm, isLeader
+
+	if args.Term < rf.currentTerm {     // Reject if the candidate's term is older.
+		reply.Term = rf.currentTerm
+		reply.VoteGranted = false
+		return
+	}
+	
+	if args.Term > rf.currentTerm {    // If candidate's term is greater, update our term and become follower.
+		rf.currentTerm = args.Term
+		rf.state = Follower
+		rf.votedFor = -1
+	}
+
+	lastLogIndex := len(rf.log) - 1    // Check candidate's log is at least as up-to-date as receiver's log.
+	var lastLogTerm int
+	if lastLogIndex >= 0 {
+		lastLogTerm = rf.log[lastLogIndex].Term
+	} else {
+		lastLogTerm = 0
+	}
+	upToDate := (args.LastLogTerm > lastLogTerm) ||
+		(args.LastLogTerm == lastLogTerm && args.LastLogIndex >= lastLogIndex)
+
+	// Grant vote if we haven't voted yet or already voted for the candidate, and the log is up-to-date.
+	if (rf.votedFor == -1 || rf.votedFor == args.CandidateId) && upToDate {
+		rf.votedFor = args.CandidateId
+		reply.VoteGranted = true
+		// Reset heartbeat timer so we don't start an election.
+		rf.lastHeartbeat = time.Now()
+	} else {
+		reply.VoteGranted = false
+	}
+	reply.Term = rf.currentTerm
 }
 
 // Example code to send a RequestVote RPC to a server.
@@ -140,6 +171,36 @@ func (rf *Raft) sendRequestVote(server int, args *RequestVoteArgs, reply *Reques
 	return ok
 }
 
+type AppendEntriesArgs struct {
+	Term     int 
+	LeaderId int 
+}
+
+type AppendEntriesReply struct {
+	Term    int  
+	Success bool 
+}
+
+func (rf *Raft) AppendEntries(args *AppendEntriesArgs, args *AppendEntriesReply) {
+	rf.mu.Lock()
+	defer rf.mu.Unlock()
+
+	if args.Term < rf.currentTerm {
+		reply.Term = rf.currentTerm
+		reply.Success = false
+		return
+	}
+
+	if args.Term > rf.currentTerm {    // If term is greater, increment currentTerm and convert to follower.
+		rf.currentTerm = args.Term
+		rf.votedFor = -1
+	}
+	rf.state = Follower
+	rf.lastHeartbeat = time.Now()
+
+	reply.Term = rf.currentTerm
+	reply.Success = true
+}
 // The service using Raft (e.g. a k/v server) wants to start
 // agreement on the next command to be appended to Raft's log. If this
 // server isn't the leader, returns false. Otherwise start the
