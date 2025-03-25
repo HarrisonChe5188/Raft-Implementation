@@ -44,11 +44,11 @@ const (
 	Leader    RaftState = "Leader"
 )
 
-// Logs
-type LogEntry struct {
-	Term    int
-	Command interface{}
-}
+// // Logs for Part B 
+// type LogEntry struct {
+// 	Term    int
+// 	Command interface{}
+// }
 
 // A Go object implementing a single Raft peer.
 type Raft struct {
@@ -62,13 +62,13 @@ type Raft struct {
 	// state a Raft server must maintain.
 	currentTerm int 		  // Latest term server has seen (initalized to 0 on first boot, increases monotonically)
 	votedFor    int			  // candidateId that recieved vote in current term (or null if none)
-	log 		[]LogEntry    // log entries
+	log 		[]LogEntry    // log entries for Part B eventually
 	
-	commitIndex int        	  // index of highest log entry known to be committed
-	lastApplied int           // index of highest log entry applied to state machine
+	// commitIndex int        	  // index of highest log entry known to be committed
+	// lastApplied int           // index of highest log entry applied to state machine
 
-	nextIndex  []int       	  // each server has an index of the next log entry to send to that server (initalized to leader last log index + 1)
-	matchIndex []int          // for eachentry known to be replicated on server (initialized to 0)
+	// nextIndex  []int       	  // each server has an index of the next log entry to send to that server (initalized to leader last log index + 1)
+	// matchIndex []int          // for eachentry known to be replicated on server (initialized to 0)
 
 	state             RaftState     // Follower, Candidate, or Leader
 	lastHeartbeat     time.Time     // time of last heartbeat received
@@ -87,8 +87,9 @@ func (rf *Raft) GetState() (int, bool) {
 	// Your code here (3A).
 	rf.mu.Lock()
     defer rf.mu.Unlock()
-	isLeader := (rf.state == Leader)
-    return rf.currentTerm, rf.state == Leader
+	isleader = (rf.state == Leader)
+	term = rf.currentTerm
+    return term, isleader
 }
 
 // Example RequestVote RPC arguments structure.
@@ -367,8 +368,8 @@ func Make(peers []*labrpc.ClientEnd, me int, applyCh chan ApplyMsg) *Raft {
 	rf.currentTerm = 0
 	rf.votedFor = -1
 	rf.log = make([]LogEntry, 0)
-	rf.commitIndex = 0
-	rf.lastApplied = 0
+	// rf.commitIndex = 0
+	// rf.lastApplied = 0
 	rf.state = Follower
 	rf.lastHeartbeat = time.Now()
 
