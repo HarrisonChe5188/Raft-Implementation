@@ -19,8 +19,9 @@ package raft
 import (
 	"sync"
 	"sync/atomic"
-
+	"time"
 	"cs351/labrpc"
+	"math/rand"
 )
 
 // As each Raft peer becomes aware that successive log entries are
@@ -73,6 +74,8 @@ type Raft struct {
 	lastHeartbeat     time.Time     // time of last heartbeat received
 	electionTimeout   time.Duration // randomized election timeout
 	heartbeatInterval time.Duration //  interval for leaders to send heartbeast to followers
+
+	applyCh chan ApplyMsg
 }
 
 
@@ -82,8 +85,10 @@ func (rf *Raft) GetState() (int, bool) {
 	var term int
 	var isleader bool
 	// Your code here (3A).
-
-	return term, isleader
+	rf.mu.Lock()
+    defer rf.mu.Unlock()
+	isLeader := (rf.state == Leader)
+    return rf.currentTerm, rf.state == Leader
 }
 
 // Example RequestVote RPC arguments structure.
@@ -181,7 +186,7 @@ type AppendEntriesReply struct {
 	Success bool 
 }
 
-func (rf *Raft) AppendEntries(args *AppendEntriesArgs, args *AppendEntriesReply) {
+func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply) {
 	rf.mu.Lock()
 	defer rf.mu.Unlock()
 
@@ -200,6 +205,38 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, args *AppendEntriesReply)
 
 	reply.Term = rf.currentTerm
 	reply.Success = true
+}
+
+func (rf *Raft) heartbeats() {
+	rf.mu.Lock()
+	term := rf.currentTerm
+	rf.mu.Unlock()
+
+	for i := range rf.peers {
+		if i == rf.me {
+			continue
+		}
+		go func(i int) {
+			args := AppendEntriesArgs{
+				Term:     term,
+				LeaderId: rf.me,
+			}
+			var reply AppendEntriesReply
+			if rf.peers[i].Call("Raft.AppendEntries", &args, &reply) {
+				rf.mu.Lock()
+				defer rf.mu.Unlock()
+				if reply.Term > rf.currentTerm {
+					rf.currentTerm = reply.Term
+					rf.state = Follower
+					rf.votedFor = -1
+				}
+			}
+		}(i)
+	}
+
+	rf.mu.Lock()
+	rf.lastHeartbeat = time.Now()
+	rf.mu.Unlock()
 }
 // The service using Raft (e.g. a k/v server) wants to start
 // agreement on the next command to be appended to Raft's log. If this
@@ -246,11 +283,70 @@ func (rf *Raft) killed() bool {
 // heartsbeats recently.
 func (rf *Raft) ticker() {
 	for rf.killed() == false {
+		time.Sleep(50 * time.Millisecond)
+		rf.mu.Lock()
+		now := time.Now()
+		// If not leader and no heartbeat has been received in electionTimeout, start election.
+		if rf.state != Leader && now.Sub(rf.lastHeartbeat) >= rf.electionTimeout {
+			rf.state = Candidate
+			rf.currentTerm++
+			rf.votedFor = rf.me
+			votes := 1
+			currentTerm := rf.currentTerm
+			lastIndex := len(rf.log) - 1
+			var lastTerm int
+			if lastIndex >= 0 {
+				lastTerm = rf.log[lastIndex].Term
+			} else {
+				lastTerm = 0
+			}
+			// Reset timer.
+			rf.lastHeartbeat = time.Now()
+			rf.mu.Unlock()
 
-		// Your code here to check if a leader election should
-		// be started and to randomize sleeping time using
-		// time.Sleep().
-
+			var wg sync.WaitGroup
+			for i := range rf.peers {
+				if i == rf.me {
+					continue
+				}
+				wg.Add(1)
+				go func(i int) {
+					defer wg.Done()
+					args := RequestVoteArgs{
+						Term:         currentTerm,
+						CandidateId:  rf.me,
+						LastLogIndex: lastIndex,
+						LastLogTerm:  lastTerm,
+					}
+					var reply RequestVoteReply
+					if rf.sendRequestVote(i, &args, &reply) {
+						rf.mu.Lock()
+						defer rf.mu.Unlock()
+						// If state changed during RPC, ignore the reply.
+						if rf.state != Candidate || currentTerm != rf.currentTerm {
+							return
+						}
+						if reply.VoteGranted {
+							votes++
+							if votes > len(rf.peers)/2 && rf.state == Candidate {
+								rf.state = Leader
+								rf.lastHeartbeat = time.Now()
+							}
+						} else if reply.Term > rf.currentTerm {
+							rf.currentTerm = reply.Term
+							rf.state = Follower
+							rf.votedFor = -1
+						}
+					}
+				}(i)
+			}
+			wg.Wait()
+		} else if rf.state == Leader && now.Sub(rf.lastHeartbeat) >= rf.heartbeatInterval {
+			rf.mu.Unlock()
+			rf.heartbeats()
+		} else {
+			rf.mu.Unlock()
+		}
 	}
 }
 
