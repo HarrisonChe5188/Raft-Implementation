@@ -44,11 +44,11 @@ const (
 	Leader    RaftState = "Leader"
 )
 
-// // Logs for Part B 
-// type LogEntry struct {
-// 	Term    int
-// 	Command interface{}
-// }
+// Logs for Part B 
+type LogEntry struct {
+	Term    int
+	Command interface{}
+}
 
 // A Go object implementing a single Raft peer.
 type Raft struct {
@@ -63,12 +63,13 @@ type Raft struct {
 	currentTerm int 		  // Latest term server has seen (initalized to 0 on first boot, increases monotonically)
 	votedFor    int			  // candidateId that recieved vote in current term (or null if none)
 	log 		[]LogEntry    // log entries for Part B eventually
-	
+
+								  // should be fore 3b
 	// commitIndex int        	  // index of highest log entry known to be committed
 	// lastApplied int           // index of highest log entry applied to state machine
 
 	// nextIndex  []int       	  // each server has an index of the next log entry to send to that server (initalized to leader last log index + 1)
-	// matchIndex []int          // for eachentry known to be replicated on server (initialized to 0)
+	// matchIndex []int          // for eachentry known to be replicated on server (initialized to 0) 
 
 	state             RaftState     // Follower, Candidate, or Leader
 	lastHeartbeat     time.Time     // time of last heartbeat received
@@ -115,17 +116,17 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 	// Your code here (3A, 3B).
 	rf.mu.Lock()
 	defer rf.mu.Unlock()
-
-	if args.Term < rf.currentTerm {     // Reject if the candidate's term is older.
-		reply.Term = rf.currentTerm
-		reply.VoteGranted = false
-		return
-	}
 	
 	if args.Term > rf.currentTerm {    // If candidate's term is greater, update our term and become follower.
 		rf.currentTerm = args.Term
 		rf.state = Follower
 		rf.votedFor = -1
+	}
+
+	if args.Term < rf.currentTerm {     // Reject if the candidate's term is older.
+		reply.Term = rf.currentTerm
+		reply.VoteGranted = false
+		return
 	}
 
 	lastLogIndex := len(rf.log) - 1    // Check candidate's log is at least as up-to-date as receiver's log.
@@ -142,8 +143,7 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 	if (rf.votedFor == -1 || rf.votedFor == args.CandidateId) && upToDate {
 		rf.votedFor = args.CandidateId
 		reply.VoteGranted = true
-		// Reset heartbeat timer so we don't start an election.
-		rf.lastHeartbeat = time.Now()
+		rf.lastHeartbeat = time.Now()  // Reset heartbeat timer so we don't start an election.
 	} else {
 		reply.VoteGranted = false
 	}
