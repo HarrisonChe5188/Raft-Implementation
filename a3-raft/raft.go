@@ -116,18 +116,17 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 	// Your code here (3A, 3B).
 	rf.mu.Lock()
 	defer rf.mu.Unlock()
-	
+	if args.Term < rf.currentTerm {     // Reject if the candidate's term is older.
+		reply.Term = rf.currentTerm
+		reply.VoteGranted = false
+		return
+	}
 	if args.Term > rf.currentTerm {    // If candidate's term is greater, update our term and become follower.
 		rf.currentTerm = args.Term
 		rf.state = Follower
 		rf.votedFor = -1
 	}
 
-	if args.Term < rf.currentTerm {     // Reject if the candidate's term is older.
-		reply.Term = rf.currentTerm
-		reply.VoteGranted = false
-		return
-	}
 
 	lastLogIndex := len(rf.log) - 1    // Check candidate's log is at least as up-to-date as receiver's log.
 	var lastLogTerm int
@@ -288,7 +287,10 @@ func (rf *Raft) ticker() {
 		rf.mu.Lock()
 		now := time.Now()
 		// If not leader and no heartbeat has been received in electionTimeout, start election.
-		if rf.state != Leader && now.Sub(rf.lastHeartbeat) >= rf.electionTimeout {
+		if rf.state == Leader && now.Sub(rf.lastHeartbeat) >= rf.heartbeatInterval {
+			rf.mu.Unlock()
+			rf.heartbeats()
+		} else if rf.state != Leader && now.Sub(rf.lastHeartbeat) >= rf.electionTimeout {
 			rf.state = Candidate
 			rf.currentTerm++
 			rf.votedFor = rf.me
@@ -301,8 +303,7 @@ func (rf *Raft) ticker() {
 			} else {
 				lastTerm = 0
 			}
-			// Reset timer.
-			rf.lastHeartbeat = time.Now()
+			rf.lastHeartbeat = time.Now()   // Reset timer.
 			rf.mu.Unlock()
 
 			var wg sync.WaitGroup
@@ -323,8 +324,8 @@ func (rf *Raft) ticker() {
 					if rf.sendRequestVote(i, &args, &reply) {
 						rf.mu.Lock()
 						defer rf.mu.Unlock()
-						// If state changed during RPC, ignore the reply.
-						if rf.state != Candidate || currentTerm != rf.currentTerm {
+						
+						if rf.state != Candidate || currentTerm != rf.currentTerm {  // If state changed during RPC, ignore the reply.
 							return
 						}
 						if reply.VoteGranted {
@@ -342,9 +343,6 @@ func (rf *Raft) ticker() {
 				}(i)
 			}
 			wg.Wait()
-		} else if rf.state == Leader && now.Sub(rf.lastHeartbeat) >= rf.heartbeatInterval {
-			rf.mu.Unlock()
-			rf.heartbeats()
 		} else {
 			rf.mu.Unlock()
 		}
