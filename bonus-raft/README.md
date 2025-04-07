@@ -1,7 +1,7 @@
 # Bonus: Raft
 
 ## Introduction
-This is a bonus assignment for the Raft paper. The goal of this assignment is to implement the following sections of the Raft consensus algorithm. Each fully completed section will add 5% on top of your final grade. Aditionally, please be mindful that staff will prioritice helping those working on the main assignment over those working on the bonus.
+This is a bonus assignment for the Raft paper. The goal of this assignment is to implement the following sections of the Raft consensus algorithm. Each fully completed section will add 2.5% on top of your final grade (5% total). Aditionally, please be mindful that staff will prioritice helping those working on the main assignment over those working on the bonus.
 
 Good luck!
 
