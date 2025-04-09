@@ -189,7 +189,6 @@ type AppendEntriesReply struct {
 	Term    int  
 	Success bool 
 }
-
 func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply) {
 	rf.mu.Lock()
 	defer rf.mu.Unlock()
@@ -208,8 +207,134 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 	rf.lastHeartbeat = time.Now()
 
 	reply.Term = rf.currentTerm
+
+	// Check log consistency: does our log contain an entry at args.PrevLogIndex with term args.PrevLogTerm?
+	if args.PrevLogIndex >= len(rf.log) ||
+		(args.PrevLogIndex >= 0 && rf.log[args.PrevLogIndex].Term != args.PrevLogTerm) {
+		reply.Success = false
+		reply.Term = rf.currentTerm
+		return
+	}
+
+	// Append any new entries not already in the log.
+	newIndex := args.PrevLogIndex + 1
+	for i := 0; i < len(args.Entries); i++ {
+		if newIndex+i < len(rf.log) {
+			// If an existing entry conflicts with a new one (same index but different term), delete the existing entry and all that follow it.
+			if rf.log[newIndex+i].Term != args.Entries[i].Term {
+				rf.log = rf.log[:newIndex+i]
+				rf.log = append(rf.log, args.Entries[i:]...)
+				break
+			}
+		} else {
+			rf.log = append(rf.log, args.Entries[i:]...)
+			break
+		}
+	}
+
+	// If leaderCommit > commitIndex, set commitIndex = min(leaderCommit, index of last new entry)
+	if args.LeaderCommit > rf.commitIndex {
+		rf.commitIndex = min(args.LeaderCommit, len(rf.log)-1)
+	}
+	// Apply newly committed entries.
+	rf.applyEntries()
+
 	reply.Success = true
+	reply.Term = rf.currentTerm
 }
+
+func (rf *Raft) sendAppendEntries(server int, args *AppendEntriesArgs, reply *AppendEntriesReply) bool {
+	return rf.peers[server].Call("Raft.AppendEntries", args, reply)
+}
+
+// ------------------------------
+// applyEntries applies committed entries to the service.
+// ------------------------------
+func (rf *Raft) applyEntries() {
+	// Assumes rf.mu is locked.
+	for rf.lastApplied < rf.commitIndex {
+		rf.lastApplied++
+		applyMsg := ApplyMsg{
+			CommandValid: true,
+			Command:      rf.log[rf.lastApplied].Command,
+			CommandIndex: rf.lastApplied,
+		}
+		// Send the message (this call may block, so co  ider using a buffered channel or a separate goroutine if needed)
+		rf.applyCh <- applyMsg
+	}
+}
+
+// ------------------------------
+// broadcast is used by the leader to send AppendEntries RPCs to all peers.
+// ------------------------------
+func (rf *Raft) broadcast() {
+	rf.mu.Lock()
+	term := rf.currentTerm
+	// For each peer, build and send the AppendEntries RPC asynchronously.
+	for i := range rf.peers {
+		if i == rf.me {
+			continue
+		}
+		// Calculate prevLogIndex and prevLogTerm for this follower.
+		prevIndex := rf.nextIndex[i] - 1
+		prevTerm := 0
+		if prevIndex >= 0 && prevIndex < len(rf.log) {
+			prevTerm = rf.log[prevIndex].Term
+		}
+		entries := make([]LogEntry, len(rf.log[rf.nextIndex[i]:]))
+		copy(entries, rf.log[rf.nextIndex[i]:])
+		args := &AppendEntriesArgs{
+			Term:         term,
+			LeaderId:     rf.me,
+			PrevLogIndex: prevIndex,
+			PrevLogTerm:  prevTerm,
+			Entries:      entries,
+			LeaderCommit: rf.commitIndex,
+		}
+		go func(peer int, args *AppendEntriesArgs) {
+			var reply AppendEntriesReply
+			if rf.sendAppendEntries(peer, args, &reply) {
+				rf.mu.Lock()
+				defer rf.mu.Unlock()
+				// Step down if leader's term is out of date.
+				if reply.Term > rf.currentTerm {
+					rf.currentTerm = reply.Term
+					rf.state = Follower
+					rf.votedFor = -1
+					rf.persist()
+					return
+				}
+				if reply.Success {
+					// Update nextIndex and matchIndex for this follower.
+					rf.nextIndex[peer] = args.PrevLogIndex + len(args.Entries) + 1
+					rf.matchIndex[peer] = rf.nextIndex[peer] - 1
+					// Try to update commitIndex: only entries from current term are committed.
+					for N := len(rf.log) - 1; N > rf.commitIndex; N-- {
+						if rf.log[N].Term != rf.currentTerm {
+							continue
+						}
+						count := 1
+						for j := range rf.peers {
+							if j != rf.me && rf.matchIndex[j] >= N {
+								count++
+							}
+						}
+						if count > len(rf.peers)/2 {
+							rf.commitIndex = N
+							rf.applyEntries()
+							break
+						}
+					}
+				} else {
+					// On failure, back off nextIndex.
+					rf.nextIndex[peer] = max(1, rf.nextIndex[peer]-1)
+				}
+			}
+		}(i, args)
+	}
+	rf.mu.Unlock()
+}
+
 
 func (rf *Raft) heartbeats() {
 	rf.mu.Lock()
@@ -242,6 +367,16 @@ func (rf *Raft) heartbeats() {
 	rf.lastHeartbeat = time.Now()
 	rf.mu.Unlock()
 }
+
+// persist() persists Raft's state to stable storage.
+
+func (rf *Raft) persist() {}
+
+// readPersist() restores previously persisted state.
+func (rf *Raft) readPersist(data []byte) {}
+
+
+
 // The service using Raft (e.g. a k/v server) wants to start
 // agreement on the next command to be appended to Raft's log. If this
 // server isn't the leader, returns false. Otherwise start the
@@ -287,7 +422,7 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 	rf.mu.Unlock()
 
 	// Broadcast to followers.
-	rf.broadcastAppendEntries()
+	rf.broadcast()
 
 	return index, term, isLeader
 }
