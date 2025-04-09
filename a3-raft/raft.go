@@ -258,8 +258,8 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 	index := -1
 	term := -1
 	
-
 	// Your code here (3B).
+	// case where it isnt the leader
 	isLeader := false
 
 	rf.mu.Lock()
@@ -270,6 +270,24 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 
 	term = rf.currentTerm
 	isLeader = true
+	
+	// Append the new command to the log.
+	entry := LogEntry{
+		Term:    rf.currentTerm,
+		Command: command,
+	}
+	rf.log = append(rf.log, entry)
+	index := len(rf.log) - 1
+	term := rf.currentTerm
+	// Update nextIndex and matchIndex for the leader.
+	// Update leader's own indices.
+	rf.matchIndex[rf.me] = index
+	rf.nextIndex[rf.me] = index + 1
+	rf.persist()
+	rf.mu.Unlock()
+
+	// Broadcast to followers.
+	rf.broadcastAppendEntries()
 
 	return index, term, isLeader
 }
@@ -388,7 +406,7 @@ func Make(peers []*labrpc.ClientEnd, me int, applyCh chan ApplyMsg) *Raft {
 	// Set electionTimeout to a random duration between 300-500ms.
 	rf.electionTimeout = time.Duration(300+rand.Intn(200)) * time.Millisecond
 
-	// Heartbeat interval: 100ms (ensuring no more than 10 per second).
+		// Heartbeat interval: 100ms (ensuring no more than 10 per second).
 	rf.heartbeatInterval = 100 * time.Millisecond
 	
 	// start ticker goroutine to start elections.
