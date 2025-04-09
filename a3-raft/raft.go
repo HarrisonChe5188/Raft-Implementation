@@ -65,11 +65,11 @@ type Raft struct {
 	log 		[]LogEntry    // log entries for Part B eventually
 
 								  // should be fore 3b
-	// commitIndex int        	  // index of highest log entry known to be committed
-	// lastApplied int           // index of highest log entry applied to state machine
+	commitIndex int        	  // index of highest log entry known to be committed
+	lastApplied int           // index of highest log entry applied to state machine
 
-	// nextIndex  []int       	  // each server has an index of the next log entry to send to that server (initalized to leader last log index + 1)
-	// matchIndex []int          // for eachentry known to be replicated on server (initialized to 0) 
+	nextIndex  []int       	  // each server has an index of the next log entry to send to that server (initalized to leader last log index + 1)
+	matchIndex []int          // for eachentry known to be replicated on server (initialized to 0) 
 
 	state             RaftState     // Follower, Candidate, or Leader
 	lastHeartbeat     time.Time     // time of last heartbeat received
@@ -257,9 +257,19 @@ func (rf *Raft) heartbeats() {
 func (rf *Raft) Start(command interface{}) (int, int, bool) {
 	index := -1
 	term := -1
-	isLeader := true
+	
 
 	// Your code here (3B).
+	isLeader := false
+
+	rf.mu.Lock()
+	if rf.state != Leader {
+		rf.mu.Unlock()
+		return index, term, isLeader
+	}
+
+	term = rf.currentTerm
+	isLeader = true
 
 	return index, term, isLeader
 }
