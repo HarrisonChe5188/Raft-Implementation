@@ -77,8 +77,23 @@ type Raft struct {
 	heartbeatInterval time.Duration //  interval for leaders to send heartbeast to followers
 
 	applyCh chan ApplyMsg
+	applyCond *sync.Cond 
 }
-
+// ------------------------------
+// Utility functions
+// ------------------------------
+func max(a, b int) int {
+	if a > b {
+		return a
+	}
+	return b
+}
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
+}
 
 // Return currentTerm and whether this server
 // believes it is the leader.
@@ -209,8 +224,7 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 	reply.Term = rf.currentTerm
 
 	// Check log consistency: does our log contain an entry at args.PrevLogIndex with term args.PrevLogTerm?
-	if args.PrevLogIndex >= len(rf.log) ||
-		(args.PrevLogIndex >= 0 && rf.log[args.PrevLogIndex].Term != args.PrevLogTerm) {
+	if args.PrevLogIndex >= len(rf.log) || (args.PrevLogIndex >= 0 && rf.log[args.PrevLogIndex].Term != args.PrevLogTerm) {
 		reply.Success = false
 		reply.Term = rf.currentTerm
 		return
@@ -220,17 +234,21 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 	newIndex := args.PrevLogIndex + 1
 	for i := 0; i < len(args.Entries); i++ {
 		if newIndex+i < len(rf.log) {
-			// If an existing entry conflicts with a new one (same index but different term), delete the existing entry and all that follow it.
 			if rf.log[newIndex+i].Term != args.Entries[i].Term {
 				rf.log = rf.log[:newIndex+i]
-				rf.log = append(rf.log, args.Entries[i:]...)
+				for j := i; j < len(args.Entries); j++ {
+					rf.log = append(rf.log, args.Entries[j])
+				}
 				break
 			}
 		} else {
-			rf.log = append(rf.log, args.Entries[i:]...)
+			for j := i; j < len(args.Entries); j++ {
+				rf.log = append(rf.log, args.Entries[j])
+			}
 			break
 		}
 	}
+
 
 	// If leaderCommit > commitIndex, set commitIndex = min(leaderCommit, index of last new entry)
 	if args.LeaderCommit > rf.commitIndex {
@@ -265,9 +283,9 @@ func (rf *Raft) applyEntries() {
 }
 
 // ------------------------------
-// broadcast is used by the leader to send AppendEntries RPCs to all peers.
+// heartbeats is used by the leader to send AppendEntries RPCs to all peers.
 // ------------------------------
-func (rf *Raft) broadcast() {
+func (rf *Raft) heartbeats() {
 	rf.mu.Lock()
 	term := rf.currentTerm
 	// For each peer, build and send the AppendEntries RPC asynchronously.
@@ -336,37 +354,7 @@ func (rf *Raft) broadcast() {
 }
 
 
-func (rf *Raft) heartbeats() {
-	rf.mu.Lock()
-	term := rf.currentTerm
-	rf.mu.Unlock()
 
-	for i := range rf.peers {
-		if i == rf.me {
-			continue
-		}
-		go func(i int) {
-			args := AppendEntriesArgs{
-				Term:     term,
-				LeaderId: rf.me,
-			}
-			var reply AppendEntriesReply
-			if rf.peers[i].Call("Raft.AppendEntries", &args, &reply) {
-				rf.mu.Lock()
-				defer rf.mu.Unlock()
-				if reply.Term > rf.currentTerm {
-					rf.currentTerm = reply.Term
-					rf.state = Follower
-					rf.votedFor = -1
-				}
-			}
-		}(i)
-	}
-
-	rf.mu.Lock()
-	rf.lastHeartbeat = time.Now()
-	rf.mu.Unlock()
-}
 
 // persist() persists Raft's state to stable storage.
 
@@ -412,8 +400,8 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 		Command: command,
 	}
 	rf.log = append(rf.log, entry)
-	index := len(rf.log) - 1
-	term := rf.currentTerm
+	index = len(rf.log) - 1
+	term = rf.currentTerm
 	// Update nextIndex and matchIndex for the leader.
 	// Update leader's own indices.
 	rf.matchIndex[rf.me] = index
@@ -422,7 +410,7 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 	rf.mu.Unlock()
 
 	// Broadcast to followers.
-	rf.broadcast()
+	rf.heartbeats()
 
 	return index, term, isLeader
 }
@@ -524,28 +512,25 @@ func (rf *Raft) ticker() {
 // Make() must return quickly, so it should start goroutines
 // for any long-running work.
 func Make(peers []*labrpc.ClientEnd, me int, applyCh chan ApplyMsg) *Raft {
-	rf := &Raft{}
-	rf.peers = peers
-	rf.me = me
-	rf.applyCh = applyCh
-
-	// Your initialization code here (3A, 3B).
-	rf.currentTerm = 0
-	rf.votedFor = -1
-	rf.log = make([]LogEntry, 0)
-	rf.commitIndex = 0
-	rf.lastApplied = 0
-	rf.state = Follower
-	rf.lastHeartbeat = time.Now()
-
-	// Set electionTimeout to a random duration between 300-500ms.
-	rf.electionTimeout = time.Duration(300+rand.Intn(200)) * time.Millisecond
-
-		// Heartbeat interval: 100ms (ensuring no more than 10 per second).
-	rf.heartbeatInterval = 100 * time.Millisecond
-	
-	// start ticker goroutine to start elections.
+	rf := &Raft{
+		peers:             peers,
+		me:                me,
+		applyCh:           applyCh,
+		log:               []LogEntry{{}}, // log[0] is a dummy entry to simplify indices
+		votedFor:          -1,
+		state:             Follower,
+		lastHeartbeat:     time.Now(),
+		electionTimeout:   time.Duration(300+rand.Intn(200)) * time.Millisecond,
+		heartbeatInterval: 100 * time.Millisecond,
+	}
+	// Initialize nextIndex and matchIndex.
+	rf.nextIndex = make([]int, len(peers))
+	rf.matchIndex = make([]int, len(peers))
+	for i := range peers {
+		rf.nextIndex[i] = len(rf.log) // start at log length (dummy entry present)
+		rf.matchIndex[i] = 0
+	}
+	rf.applyCond = sync.NewCond(&rf.mu)
 	go rf.ticker()
-
 	return rf
 }
