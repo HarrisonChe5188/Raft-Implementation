@@ -322,7 +322,6 @@ func (rf *Raft) heartbeats() {
 					rf.currentTerm = reply.Term
 					rf.state = Follower
 					rf.votedFor = -1
-					rf.persist()
 					return
 				}
 				if reply.Success {
@@ -357,11 +356,7 @@ func (rf *Raft) heartbeats() {
 }
 
 
-// persist() persists Raft's state to stable storage.
-func (rf *Raft) persist() {}
 
-// readPersist() restores previously persisted state.
-func (rf *Raft) readPersist(data []byte) {}
 
 
 // The service using Raft (e.g. a k/v server) wants to start
@@ -406,7 +401,6 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 	
 	rf.matchIndex[rf.me] = index    // Update nextIndex and matchIndex for the leader.
 	rf.nextIndex[rf.me] = index + 1  // Update leader's own indices.
-	rf.persist()
 	rf.mu.Unlock()
 
 	// Broadcast to followers.
@@ -507,7 +501,6 @@ func (rf *Raft) ticker() {
 							rf.currentTerm = reply.Term
 							rf.state = Follower
 							rf.votedFor = -1
-							rf.persist()
 						} else {
 							fmt.Printf("[Ticker] Server %d did not receive vote from peer %d (reply: %+v)\n",
 								rf.me, i, reply)
