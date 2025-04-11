@@ -65,7 +65,7 @@ type Raft struct {
 	votedFor    int			  // candidateId that recieved vote in current term (or null if none)
 	log 		[]LogEntry    // log entries for Part B eventually
 
-								  // should be fore 3b
+	// should be fore 3b
 	commitIndex int        	  // index of highest log entry known to be committed
 	lastApplied int           // index of highest log entry applied to state machine
 
