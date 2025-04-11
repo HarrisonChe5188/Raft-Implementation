@@ -80,9 +80,8 @@ type Raft struct {
 	applyCh chan ApplyMsg
 	applyCond *sync.Cond 
 }
-// ------------------------------
-// Utility functions
-// ------------------------------
+
+// Utility functions max and min
 func max(a, b int) int {
 	if a > b {
 		return a
@@ -140,7 +139,7 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 		return
 	}
 	if args.Term > rf.currentTerm {    // If candidate's term is greater, update our term and become follower.
-		fmt.Printf("[Raft %d] Updating term from %d to %d and becoming Follower\n", rf.me, rf.currentTerm, args.Term)
+		fmt.Printf("[This is me %d] Updating term from %d to %d and becoming Follower\n", rf.me, rf.currentTerm, args.Term)
 		rf.currentTerm = args.Term
 		rf.state = Follower
 		rf.votedFor = -1
@@ -162,11 +161,11 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 		rf.votedFor = args.CandidateId
 		reply.VoteGranted = true
 		rf.lastHeartbeat = time.Now()  // Reset heartbeat timer so we don't start an election.
-		fmt.Printf("[Raft %d] Granted vote to %d for term %d\n", rf.me, args.CandidateId, args.Term)
+		fmt.Printf("[This is me %d] Granted vote to %d for term %d\n", rf.me, args.CandidateId, args.Term)
 
 	} else {
 		reply.VoteGranted = false
-		fmt.Printf("[Raft %d] Denied vote to %d for term %d\n", rf.me, args.CandidateId, args.Term)
+		fmt.Printf("[This is me %d] Denied vote to %d for term %d\n", rf.me, args.CandidateId, args.Term)
 
 	}
 	reply.Term = rf.currentTerm
@@ -231,7 +230,7 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 
 	reply.Term = rf.currentTerm
 
-	// Check log consistency: does our log contain an entry at args.PrevLogIndex with term args.PrevLogTerm?
+	// Check log consistency. check if log contain an entry at args.PrevLogIndex with term args.PrevLogTerm
 	if args.PrevLogIndex >= len(rf.log) || (args.PrevLogIndex >= 0 && rf.log[args.PrevLogIndex].Term != args.PrevLogTerm) {
 		reply.Success = false
 		reply.Term = rf.currentTerm
@@ -241,9 +240,9 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 	// Append any new entries not already in the log.
 	newIndex := args.PrevLogIndex + 1
 	for i := 0; i < len(args.Entries); i++ {
-		if newIndex+i < len(rf.log) {
-			if rf.log[newIndex+i].Term != args.Entries[i].Term {
-				rf.log = rf.log[:newIndex+i]
+		if newIndex + i < len(rf.log) {
+			if rf.log[newIndex + i].Term != args.Entries[i].Term {
+				rf.log = rf.log[:newIndex + i]
 				for j := i; j < len(args.Entries); j++ {
 					rf.log = append(rf.log, args.Entries[j])
 				}
@@ -260,23 +259,21 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 
 	// If leaderCommit > commitIndex, set commitIndex = min(leaderCommit, index of last new entry)
 	if args.LeaderCommit > rf.commitIndex {
-		rf.commitIndex = min(args.LeaderCommit, len(rf.log)-1)
+		rf.commitIndex = min(args.LeaderCommit, len(rf.log) - 1)
 	}
 	// Apply newly committed entries.
 	rf.applyEntries()
 
 	reply.Success = true
-	fmt.Printf("[Raft %d] AppendEntries successful from leader %d, log now has %d entries, commitIndex = %d\n", rf.me, args.LeaderId, len(rf.log), rf.commitIndex)
+	fmt.Printf("[This is me %d] AppendEntries successful from leader %d, log now has %d entries, commitIndex = %d\n", rf.me, args.LeaderId, len(rf.log), rf.commitIndex)
 	reply.Term = rf.currentTerm
 }
-
+// sendAppendEntries sends an AppendEntries RPC to the specified server.
 func (rf *Raft) sendAppendEntries(server int, args *AppendEntriesArgs, reply *AppendEntriesReply) bool {
 	return rf.peers[server].Call("Raft.AppendEntries", args, reply)
 }
 
-// ------------------------------
 // applyEntries applies committed entries to the service.
-// ------------------------------
 func (rf *Raft) applyEntries() {
 	// Assumes rf.mu is locked.
 	for rf.lastApplied < rf.commitIndex {
@@ -291,19 +288,16 @@ func (rf *Raft) applyEntries() {
 	}
 }
 
-// ------------------------------
 // heartbeats is used by the leader to send AppendEntries RPCs to all peers.
-// ------------------------------
 func (rf *Raft) heartbeats() {
 	rf.mu.Lock()
 	term := rf.currentTerm
-	// For each peer, build and send the AppendEntries RPC asynchronously.
-	for i := range rf.peers {
+	
+	for i := range rf.peers {  // build and send the AppendEntries RPC asynchronously for all.
 		if i == rf.me {
 			continue
 		}
-		// Calculate prevLogIndex and prevLogTerm for this follower.
-		prevIndex := rf.nextIndex[i] - 1
+		prevIndex := rf.nextIndex[i] - 1  // Calculate prevLogIndex and prevLogTerm for this follower.
 		prevTerm := 0
 		if prevIndex >= 0 && prevIndex < len(rf.log) {
 			prevTerm = rf.log[prevIndex].Term
@@ -324,8 +318,7 @@ func (rf *Raft) heartbeats() {
 				
 				rf.mu.Lock()
 				defer rf.mu.Unlock()
-				// Step down if leader's term is out of date.
-				if reply.Term > rf.currentTerm {
+				if reply.Term > rf.currentTerm {// Step down if leader's term is out of date.
 					rf.currentTerm = reply.Term
 					rf.state = Follower
 					rf.votedFor = -1
@@ -354,7 +347,7 @@ func (rf *Raft) heartbeats() {
 						}
 					}
 				} else {
-					// On failure, back off nextIndex.
+					// If failed, back off nextIndex.
 					rf.nextIndex[peer] = max(1, rf.nextIndex[peer]-1)
 				}
 			}
@@ -364,15 +357,11 @@ func (rf *Raft) heartbeats() {
 }
 
 
-
-
 // persist() persists Raft's state to stable storage.
-
 func (rf *Raft) persist() {}
 
 // readPersist() restores previously persisted state.
 func (rf *Raft) readPersist(data []byte) {}
-
 
 
 // The service using Raft (e.g. a k/v server) wants to start
@@ -394,8 +383,8 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 	// Your code here (3B).
 	// case where it isnt the leader
 	isLeader := false
-
 	rf.mu.Lock()
+
 	if rf.state != Leader {
 		rf.mu.Unlock()
 		return index, term, isLeader
@@ -404,7 +393,8 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 	term = rf.currentTerm
 	isLeader = true
 	
-	fmt.Printf("[Raft %d] Start() appending new command at index %d, term %d\n", rf.me, index, term)
+	fmt.Printf("[This is me %d] Start() appending new command at index %d, term %d\n", rf.me, index, term)
+
 	// Append the new command to the log.
 	entry := LogEntry{
 		Term:    rf.currentTerm,
@@ -413,10 +403,9 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 	rf.log = append(rf.log, entry)
 	index = len(rf.log) - 1
 	term = rf.currentTerm
-	// Update nextIndex and matchIndex for the leader.
-	// Update leader's own indices.
-	rf.matchIndex[rf.me] = index
-	rf.nextIndex[rf.me] = index + 1
+	
+	rf.matchIndex[rf.me] = index    // Update nextIndex and matchIndex for the leader.
+	rf.nextIndex[rf.me] = index + 1  // Update leader's own indices.
 	rf.persist()
 	rf.mu.Unlock()
 
@@ -520,7 +509,6 @@ func (rf *Raft) ticker() {
 							rf.votedFor = -1
 							rf.persist()
 						} else {
-							// Optionally, you could log a vote rejection.
 							fmt.Printf("[Ticker] Server %d did not receive vote from peer %d (reply: %+v)\n",
 								rf.me, i, reply)
 						}
@@ -545,11 +533,12 @@ func (rf *Raft) ticker() {
 // Make() must return quickly, so it should start goroutines
 // for any long-running work.
 func Make(peers []*labrpc.ClientEnd, me int, applyCh chan ApplyMsg) *Raft {
+	// Initalize the raft peer
 	rf := &Raft{
 		peers:             peers,
 		me:                me,
 		applyCh:           applyCh,
-		log:               []LogEntry{{}}, // log[0] is a dummy entry to simplify indices
+		log:               []LogEntry{{}}, 
 		votedFor:          -1,
 		state:             Follower,
 		lastHeartbeat:     time.Now(),
@@ -560,7 +549,7 @@ func Make(peers []*labrpc.ClientEnd, me int, applyCh chan ApplyMsg) *Raft {
 	rf.nextIndex = make([]int, len(peers))
 	rf.matchIndex = make([]int, len(peers))
 	for i := range peers {
-		rf.nextIndex[i] = len(rf.log) // start at log length (dummy entry present)
+		rf.nextIndex[i] = len(rf.log) 
 		rf.matchIndex[i] = 0
 	}
 	rf.applyCond = sync.NewCond(&rf.mu)
