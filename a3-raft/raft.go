@@ -22,6 +22,7 @@ import (
 	"time"
 	"cs351/labrpc"
 	"math/rand"
+	"fmt"
 )
 
 // As each Raft peer becomes aware that successive log entries are
@@ -131,12 +132,15 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 	// Your code here (3A, 3B).
 	rf.mu.Lock()
 	defer rf.mu.Unlock()
+	fmt.Printf("[My index is %d] Received RequestVote from %d for term %d (current term: %d)\n", rf.me, args.CandidateId, args.Term, rf.currentTerm)
+
 	if args.Term < rf.currentTerm {     // Reject if the candidate's term is older.
 		reply.Term = rf.currentTerm
 		reply.VoteGranted = false
 		return
 	}
 	if args.Term > rf.currentTerm {    // If candidate's term is greater, update our term and become follower.
+		fmt.Printf("[Raft %d] Updating term from %d to %d and becoming Follower\n", rf.me, rf.currentTerm, args.Term)
 		rf.currentTerm = args.Term
 		rf.state = Follower
 		rf.votedFor = -1
@@ -158,8 +162,12 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 		rf.votedFor = args.CandidateId
 		reply.VoteGranted = true
 		rf.lastHeartbeat = time.Now()  // Reset heartbeat timer so we don't start an election.
+		fmt.Printf("[Raft %d] Granted vote to %d for term %d\n", rf.me, args.CandidateId, args.Term)
+
 	} else {
 		reply.VoteGranted = false
+		fmt.Printf("[Raft %d] Denied vote to %d for term %d\n", rf.me, args.CandidateId, args.Term)
+
 	}
 	reply.Term = rf.currentTerm
 }
@@ -258,6 +266,7 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 	rf.applyEntries()
 
 	reply.Success = true
+	fmt.Printf("[Raft %d] AppendEntries successful from leader %d, log now has %d entries, commitIndex = %d\n", rf.me, args.LeaderId, len(rf.log), rf.commitIndex)
 	reply.Term = rf.currentTerm
 }
 
@@ -312,6 +321,7 @@ func (rf *Raft) heartbeats() {
 		go func(peer int, args *AppendEntriesArgs) {
 			var reply AppendEntriesReply
 			if rf.sendAppendEntries(peer, args, &reply) {
+				
 				rf.mu.Lock()
 				defer rf.mu.Unlock()
 				// Step down if leader's term is out of date.
@@ -394,6 +404,7 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 	term = rf.currentTerm
 	isLeader = true
 	
+	fmt.Printf("[Raft %d] Start() appending new command at index %d, term %d\n", rf.me, index, term)
 	// Append the new command to the log.
 	entry := LogEntry{
 		Term:    rf.currentTerm,
@@ -437,15 +448,18 @@ func (rf *Raft) killed() bool {
 // The ticker go routine starts a new election if this peer hasn't received
 // heartsbeats recently.
 func (rf *Raft) ticker() {
-	for rf.killed() == false {
+	for !rf.killed() {
 		time.Sleep(50 * time.Millisecond)
 		rf.mu.Lock()
 		now := time.Now()
-		// If not leader and no heartbeat has been received in electionTimeout, start election.
+		// If leader: if it's time to send heartbeats.
 		if rf.state == Leader && now.Sub(rf.lastHeartbeat) >= rf.heartbeatInterval {
+			fmt.Printf("[Ticker] Server %d (Leader) sending heartbeats\n", rf.me)
 			rf.mu.Unlock()
 			rf.heartbeats()
 		} else if rf.state != Leader && now.Sub(rf.lastHeartbeat) >= rf.electionTimeout {
+			// Election timeout: start election if not leader.
+			fmt.Printf("[Ticker] Server %d election timeout; starting election for term %d\n", rf.me, rf.currentTerm+1)
 			rf.state = Candidate
 			rf.currentTerm++
 			rf.votedFor = rf.me
@@ -458,7 +472,9 @@ func (rf *Raft) ticker() {
 			} else {
 				lastTerm = 0
 			}
-			rf.lastHeartbeat = time.Now()   // Reset timer.
+			fmt.Printf("[Ticker] Server %d transitioning to Candidate for term %d, lastLogIndex=%d, lastLogTerm=%d\n",
+				rf.me, currentTerm, lastIndex, lastTerm)
+			rf.lastHeartbeat = time.Now() // Reset timer.
 			rf.mu.Unlock()
 
 			var wg sync.WaitGroup
@@ -480,20 +496,36 @@ func (rf *Raft) ticker() {
 						rf.mu.Lock()
 						defer rf.mu.Unlock()
 						
-						if rf.state != Candidate || currentTerm != rf.currentTerm {  // If state changed during RPC, ignore the reply.
+						// If state changed during RPC, then ignore this vote.
+						if rf.state != Candidate || currentTerm != rf.currentTerm {
+							fmt.Printf("[Ticker] Server %d ignoring reply from peer %d due to state change (State: %s, Term: %d)\n",
+								rf.me, i, rf.state, rf.currentTerm)
 							return
 						}
 						if reply.VoteGranted {
 							votes++
+							fmt.Printf("[Ticker] Server %d received vote from peer %d (Total votes: %d)\n",
+								rf.me, i, votes)
 							if votes > len(rf.peers)/2 && rf.state == Candidate {
+								fmt.Printf("[Ticker] Server %d wins election for term %d and becomes Leader\n",
+									rf.me, currentTerm)
 								rf.state = Leader
 								rf.lastHeartbeat = time.Now()
 							}
 						} else if reply.Term > rf.currentTerm {
+							fmt.Printf("[Ticker] Server %d received higher term (%d) from peer %d; stepping down to Follower\n",
+								rf.me, reply.Term, i)
 							rf.currentTerm = reply.Term
 							rf.state = Follower
 							rf.votedFor = -1
+							rf.persist()
+						} else {
+							// Optionally, you could log a vote rejection.
+							fmt.Printf("[Ticker] Server %d did not receive vote from peer %d (reply: %+v)\n",
+								rf.me, i, reply)
 						}
+					} else {
+						fmt.Printf("[Ticker] Server %d did not receive vote response from peer %d\n", rf.me, i)
 					}
 				}(i)
 			}
@@ -503,6 +535,7 @@ func (rf *Raft) ticker() {
 		}
 	}
 }
+
 
 // The service or tester wants to create a Raft server. The ports
 // of all the Raft servers (including this one) are in peers[]. This
