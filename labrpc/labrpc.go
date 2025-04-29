@@ -124,6 +124,8 @@ func (e *ClientEnd) Call(svcMeth string, args interface{}, reply interface{}) bo
 	}
 }
 
+type CallbackFunc func(string, interface{})
+
 type Network struct {
 	mu             sync.Mutex
 	reliable       bool
@@ -137,6 +139,7 @@ type Network struct {
 	done           chan struct{} // closed when Network is cleaned up
 	count          int32         // total RPC count, for statistics
 	bytes          int64         // total bytes send, for statistics
+	callbacks      []CallbackFunc
 }
 
 func MakeNetwork() *Network {
@@ -164,6 +167,13 @@ func MakeNetwork() *Network {
 	}()
 
 	return rn
+}
+
+func (rn *Network) RegisterCallback(f CallbackFunc) {
+	rn.mu.Lock()
+	defer rn.mu.Unlock()
+
+	rn.callbacks = append(rn.callbacks, f)
 }
 
 func (rn *Network) Cleanup() {
@@ -219,6 +229,15 @@ func (rn *Network) isServerDead(endname interface{}, servername interface{}, ser
 
 func (rn *Network) processReq(req reqMsg) {
 	enabled, servername, server, reliable, longreordering := rn.readEndnameInfo(req.endname)
+
+	if enabled && servername != nil && server != nil {
+		// Do callbacks as the very first thing so that they can potentially mess with the endname
+		for _, cb := range rn.callbacks {
+			cb(req.svcMeth, req.endname)
+		}
+	}
+
+	enabled, servername, server, reliable, longreordering = rn.readEndnameInfo(req.endname)
 
 	if enabled && servername != nil && server != nil {
 		if reliable == false {
