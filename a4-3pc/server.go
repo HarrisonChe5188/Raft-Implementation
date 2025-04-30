@@ -1,34 +1,60 @@
 package commit
 
-import (
-	"sync"
-)
+import "sync"
 
 type StoreItem struct {
 	value interface{}
 	lock  sync.RWMutex
-	// Any extra fields here
 }
 
 type Server struct {
-	mu    sync.Mutex
-	store map[string]*StoreItem
-	// Your fields here
-	transactions map[int]TransactionState        // tid → state
+	mu               sync.Mutex
+	store            map[string]*StoreItem
+	transactions     map[int]TransactionState
 	lockedReadKeys   map[int][]string
 	lockedWriteKeys  map[int][]string
-	writeLog     map[int]map[string]interface{}  // tid → key→newValue
-	readLog      map[int]map[string]interface{}  // tid → key→readValue
+	writeLog         map[int]map[string]interface{}
+	readLog          map[int]map[string]interface{}
 }
 
-// Prepare handler
-//
-// This function should:
-// 1. Attempt to obtain locks for the given transaction
-// 2. If this succeeds, vote Yes
-// 3. If this fails, release any obtained locks and vo te No
+func MakeServer(keys []string) *Server {
+	sv := &Server{
+		store:           make(map[string]*StoreItem),
+		transactions:    make(map[int]TransactionState),
+		lockedReadKeys:  make(map[int][]string),
+		lockedWriteKeys: make(map[int][]string),
+		writeLog:        make(map[int]map[string]interface{}),
+		readLog:         make(map[int]map[string]interface{}),
+	}
+	for _, k := range keys {
+		sv.store[k] = &StoreItem{}
+	}
+	return sv
+}
+
+func (sv *Server) Get(tid int, key string) {
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	if _, ok := sv.readLog[tid]; !ok {
+		sv.readLog[tid] = make(map[string]interface{})
+	}
+	item := sv.store[key]
+	item.lock.RLock()
+	val := item.value
+	item.lock.RUnlock()
+	sv.readLog[tid][key] = val
+}
+
+func (sv *Server) Set(tid int, key string, value interface{}) {
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	if _, ok := sv.writeLog[tid]; !ok {
+		sv.writeLog[tid] = make(map[string]interface{})
+	}
+	sv.writeLog[tid][key] = value
+}
+
 func (sv *Server) Prepare(args *RPCArgs, reply *PrepareReply) {
-	// Your code here
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
 
@@ -104,14 +130,7 @@ func (sv *Server) Prepare(args *RPCArgs, reply *PrepareReply) {
 	reply.VoteYes = true
 }
 
-
-
-// Abort handler
-//
-// This function should abort the given transaction
-// Make sure to release any held locks
-func (sv *Server) Abort(args *RPCArgs, reply *struct{}) {
-	// Your code here
+func (sv *Server) Abort(args *RPCArgs, _ *struct{}) {
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
 	tid := args.Tid
@@ -128,42 +147,22 @@ func (sv *Server) Abort(args *RPCArgs, reply *struct{}) {
 	sv.transactions[tid] = stateAborted
 }
 
-    
-// Query handler
-//
-// This function should reply with information about all known transactions
-func (sv *Server) Query(args struct{}, reply *QueryReply) {
-	// Your code here
+func (sv *Server) Query(_ struct{}, reply *QueryReply) {
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
-    // collect transactions
 	reply.Transactions = make(map[int]TransactionState)
 	for tid, st := range sv.transactions {
 		reply.Transactions[tid] = st
-        // collect readResults
 	}
 }
 
-// PreCommit handler
-//
-// This function should confirm that the server is ready to commit
-// Hint: the protocol tells us to always just acknowledge preCommit,
-// so there isn't too much to do here
-func (sv *Server) PreCommit(args *RPCArgs, reply *struct{}) {
-	// Your code here
+func (sv *Server) PreCommit(args *RPCArgs, _ *struct{}) {
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
-    // confirm that the server is ready to commit
 	sv.transactions[args.Tid] = statePreCommitted
 }
 
-
-// Commit handler
-//
-// This function should actually apply the logged operations
-// Make sure to release any held locks
 func (sv *Server) Commit(args *RPCArgs, reply *CommitReply) {
-	// Your code here
 	sv.mu.Lock()
 	defer sv.mu.Unlock()
 	tid := args.Tid
@@ -201,53 +200,4 @@ func (sv *Server) Commit(args *RPCArgs, reply *CommitReply) {
 	delete(sv.readLog, tid)
 
 	sv.transactions[tid] = stateCommitted
-}
-// Get
-//
-// This function should log a Get operation
-func (sv *Server) Get(tid int, key string) {
-	sv.mu.Lock()
-	defer sv.mu.Unlock()
-
-	if _, ok := sv.readLog[tid]; !ok {
-		sv.readLog[tid] = make(map[string]interface{})
-	}
-	item := sv.store[key]
-	item.lock.RLock() // acquire read lock
-	val := item.value
-	item.lock.RUnlock()
-	sv.readLog[tid][key] = val
-}
-
-// Set
-//
-// This function should log a Set operation
-func (sv *Server) Set(tid int, key string, value interface{}) {
-	// Your code here
-	sv.mu.Lock()
-	defer sv.mu.Unlock()
-	// initialize writeLog
-	if _, ok := sv.writeLog[tid]; !ok {
-		sv.writeLog[tid] = make(map[string]interface{})
-	}
-	sv.writeLog[tid][key] = value
-}
-
-// Initialize new Server
-//
-// keys is a slice of the keys that this server is responsible for storing
-func MakeServer(keys []string) *Server {
-	sv := &Server{
-		// Initialize fields here
-		store:        make(map[string]*StoreItem),
-        transactions: make(map[int]TransactionState),
-        lockedReadKeys:  make(map[int][]string),																						
-		lockedWriteKeys: make(map[int][]string),
-		writeLog:     make(map[int]map[string]interface{}),
-		readLog:      make(map[int]map[string]interface{}),
-	}
-	for _, k := range keys {
-		sv.store[k] = &StoreItem{}
-	}
-	return sv
 }
