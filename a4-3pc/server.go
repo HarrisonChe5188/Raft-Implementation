@@ -25,7 +25,7 @@ type Server struct {
 // This function should:
 // 1. Attempt to obtain locks for the given transaction
 // 2. If this succeeds, vote Yes
-// 3. If this fails, release any obtained locks and vote No
+// 3. If this fails, release any obtained locks and vo te No
 func (sv *Server) Prepare(args *RPCArgs, reply *PrepareReply) {
 	// Your code here
 	sv.mu.Lock()
@@ -82,7 +82,7 @@ func (sv *Server) Abort(args *RPCArgs, reply *struct{}) {
 	sv.transactions[tid] = stateAborted
 }
 
-
+    
 // Query handler
 //
 // This function should reply with information about all known transactions
@@ -118,7 +118,36 @@ func (sv *Server) PreCommit(args *RPCArgs, reply *struct{}) {
 // Make sure to release any held locks
 func (sv *Server) Commit(args *RPCArgs, reply *CommitReply) {
 	// Your code here
-	
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	tid := args.Tid
+	// apply writes
+	if wl, ok := sv.writeLog[tid]; ok {
+		for k,v := range wl {
+			item, exists := sv.store[k]
+			if !exists {
+				item = &StoreItem{}
+				sv.store[k] = item
+			}
+			item.value = v
+		}
+	}
+	// collect readResults
+	reply.ReadValues = make(map[string]interface{})
+	if rl, ok := sv.readLog[tid]; ok {
+		for k,v := range rl {
+			reply.ReadValues[k] = v
+		}
+	}
+	// unlock
+	for _, k := range sv.lockedKeys[tid] {
+		sv.store[k].lock.Unlock()
+	}
+	delete(sv.lockedKeys, tid)
+	delete(sv.writeLog, tid)
+	delete(sv.readLog, tid)
+	sv.transactions[tid] = stateCommitted
+}
 // Get
 //
 // This function should log a Get operation
