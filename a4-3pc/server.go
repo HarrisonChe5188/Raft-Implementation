@@ -14,6 +14,10 @@ type Server struct {
 	mu    sync.Mutex
 	store map[string]*StoreItem
 	// Your fields here
+	transactions map[int]TransactionState        // tid → state
+	lockedKeys   map[int][]string                // tid → keys locked
+	writeLog     map[int]map[string]interface{}  // tid → key→newValue
+	readLog      map[int]map[string]interface{}  // tid → key→readValue
 }
 
 // Prepare handler
@@ -62,7 +66,17 @@ func (sv *Server) Commit(args *RPCArgs, reply *CommitReply) {
 //
 // This function should log a Get operation
 func (sv *Server) Get(tid int, key string) {
-	// Your code here
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+
+	if _, ok := sv.readLog[tid]; !ok {
+		sv.readLog[tid] = make(map[string]interface{})
+	}
+	item := sv.store[key]
+	item.lock.RLock()
+	val := item.value
+	item.lock.RUnlock()
+	sv.readLog[tid][key] = val
 }
 
 // Set
@@ -70,6 +84,13 @@ func (sv *Server) Get(tid int, key string) {
 // This function should log a Set operation
 func (sv *Server) Set(tid int, key string, value interface{}) {
 	// Your code here
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	// initialize writeLog
+	if _, ok := sv.writeLog[tid]; !ok {
+		sv.writeLog[tid] = make(map[string]interface{})
+	}
+	sv.writeLog[tid][key] = value
 }
 
 // Initialize new Server
