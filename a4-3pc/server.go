@@ -28,7 +28,39 @@ type Server struct {
 // 3. If this fails, release any obtained locks and vote No
 func (sv *Server) Prepare(args *RPCArgs, reply *PrepareReply) {
 	// Your code here
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+
+	tid := args.Tid
+	// collect keys to lock (union of readLog & writeLog)
+	keys := map[string]struct{}{}
+	if rl, ok := sv.readLog[tid]; ok {
+		for k := range rl { keys[k] = struct{}{} }
+	}
+	if wl, ok := sv.writeLog[tid]; ok {
+		for k := range wl { keys[k] = struct{}{} }
+	}
+	if len(keys)==0 {
+		// irrelevant
+		reply.Relevant = false
+		reply.VoteYes = true
+		return
+	}
+	// try acquire locks
+	locked := make([]string,0, len(keys))
+	for k := range keys {
+		item := sv.store[k]
+		item.lock.Lock()
+		locked = append(locked,k)
+	}
+	// success
+	sv.lockedKeys[tid] = locked
+	sv.transactions[tid] = stateVotedYes
+	reply.Relevant = true
+	reply.VoteYes  = true
 }
+
+
 
 // Abort handler
 //
@@ -73,7 +105,7 @@ func (sv *Server) Get(tid int, key string) {
 		sv.readLog[tid] = make(map[string]interface{})
 	}
 	item := sv.store[key]
-	item.lock.RLock()
+	item.lock.RLock() // acquire read lock
 	val := item.value
 	item.lock.RUnlock()
 	sv.readLog[tid][key] = val
@@ -99,6 +131,14 @@ func (sv *Server) Set(tid int, key string, value interface{}) {
 func MakeServer(keys []string) *Server {
 	sv := &Server{
 		// Initialize fields here
+		store:        make(map[string]*StoreItem),
+        transactions: make(map[int]TransactionState),
+        lockedKeys:   make(map[int][]string),
+		writeLog:     make(map[int]map[string]interface{}),
+		readLog:      make(map[int]map[string]interface{}),
+	}
+	for _, k := range keys {
+		sv.store[k] = &StoreItem{}
 	}
 	return sv
 }
