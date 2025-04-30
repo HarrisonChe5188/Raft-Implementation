@@ -68,13 +68,34 @@ func (sv *Server) Prepare(args *RPCArgs, reply *PrepareReply) {
 // Make sure to release any held locks
 func (sv *Server) Abort(args *RPCArgs, reply *struct{}) {
 	// Your code here
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+	tid := args.Tid
+	// release locks
+	for _, k := range sv.lockedKeys[tid] {
+		sv.store[k].lock.Unlock()
+	}
+    // delete locks
+	delete(sv.lockedKeys, tid)
+	delete(sv.writeLog, tid)
+	delete(sv.readLog, tid)
+	sv.transactions[tid] = stateAborted
 }
+
 
 // Query handler
 //
 // This function should reply with information about all known transactions
 func (sv *Server) Query(args struct{}, reply *QueryReply) {
 	// Your code here
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+    // collect transactions
+	reply.Transactions = make(map[int]TransactionState)
+	for tid, st := range sv.transactions {
+		reply.Transactions[tid] = st
+        // collect readResults
+	}
 }
 
 // PreCommit handler
@@ -84,7 +105,12 @@ func (sv *Server) Query(args struct{}, reply *QueryReply) {
 // so there isn't too much to do here
 func (sv *Server) PreCommit(args *RPCArgs, reply *struct{}) {
 	// Your code here
+	sv.mu.Lock()
+	defer sv.mu.Unlock()
+    // confirm that the server is ready to commit
+	sv.transactions[args.Tid] = statePreCommitted
 }
+
 
 // Commit handler
 //
@@ -92,8 +118,7 @@ func (sv *Server) PreCommit(args *RPCArgs, reply *struct{}) {
 // Make sure to release any held locks
 func (sv *Server) Commit(args *RPCArgs, reply *CommitReply) {
 	// Your code here
-}
-
+	
 // Get
 //
 // This function should log a Get operation

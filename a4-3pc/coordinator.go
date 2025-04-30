@@ -34,7 +34,7 @@ func (co *Coordinator) FinishTransaction(tid int) {
 		co.readVals[tid] = make(map[string]interface{})
 		co.mu.Unlock()
 
-		// 1) Prepare
+		// Prepare
 		voteAllYes := true
 		for i := range co.servers {
 			var prep PrepareReply
@@ -60,7 +60,7 @@ func (co *Coordinator) FinishTransaction(tid int) {
 			return
 		}
 
-		// 2) PreCommit
+		// PreCommit
 		co.mu.Lock()
 		svrs := co.relevant[tid]
 		co.mu.Unlock()
@@ -75,7 +75,7 @@ func (co *Coordinator) FinishTransaction(tid int) {
 			}
 		}
 
-		// 3) Commit
+		// Commit
 		for i := range svrs {
 			var crep CommitReply
 			for {
@@ -91,7 +91,7 @@ func (co *Coordinator) FinishTransaction(tid int) {
 			}
 		}
 
-		// 4) Respond to client
+		// Respond to client
 		co.mu.Lock()
 		result := co.readVals[tid]
 		co.mu.Unlock()
