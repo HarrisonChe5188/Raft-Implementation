@@ -22,12 +22,16 @@ type RPCArgs struct {
 
 type PrepareReply struct {
 	// Your fields here
+	Relevant bool // server has operations for this TID
+	VoteYes  bool // true = lock‐acquire succeeded
 }
 
 type QueryReply struct {
 	// Your fields here
+	Transactions map[int]TransactionState // server’s known state per TID    
 }
 
 type CommitReply struct {
 	// Your fields here
+	ReadValues map[string]interface{}
 }
