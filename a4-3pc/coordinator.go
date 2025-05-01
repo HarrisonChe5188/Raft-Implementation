@@ -53,8 +53,49 @@ func (co *Coordinator) FinishTransaction(tid int) {
     }
     co.txns[tid] = ctx
     co.mu.Unlock()
-    go co.run3PC(ctx)
+    go co.Run(ctx)
 }
+
+// Run executes the 3PC protocol
+func (co *Coordinator) Run(ctx *txnContext) {
+    args := &RPCArgs{Tid: ctx.TransactionID}
+
+    // Prepare phase
+    for i := range co.servers {
+        var rep PrepareReply
+		ok := co.sendPrepare(i, args, &rep)
+        if !ok {
+            ctx.voteNo[i] = true
+            continue
+        }
+        if !rep.Relevant {
+            continue
+        }
+        if rep.VoteYes {
+            ctx.voteYes[i] = true
+            ctx.keys = append(ctx.keys, rep.Keys...)
+        } else {
+            ctx.voteNo[i] = true
+        }
+    }
+    if len(ctx.voteNo) > 0 {
+        co.broadcastAbort(ctx)
+        return
+    }
+    ctx.state = stateVotedYes
+
+    // PreCommit phase
+    if !co.preCommitPhase(ctx) {
+        co.broadcastAbort(ctx)
+        return
+    }
+    ctx.state = statePreCommitted
+
+    // Commit phase
+    co.commitPhase(ctx)
+    co.sendResponse(ctx, true)
+}
+
 
 // Initialize new Coordinator
 //
