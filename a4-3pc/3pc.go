@@ -34,7 +34,7 @@ type PrepareReply struct {
 }
 
 type QueryReply struct {
-    Transactions map[int]TransactionInfo // TransactionID → TransactionInfo
+    Transactions map[int]TransactionInfo // Map of transaction ID to transaction state
 }
 
 type CommitReply struct {
