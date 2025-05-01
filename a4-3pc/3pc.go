@@ -41,13 +41,6 @@ type CommitReply struct {
     ReadValues map[string]interface{} // Values read during the transaction
 }
 
-// Used by Coordinator to reply to client
-type ResponseMsg struct {
-    tid        int                    // Transaction ID
-    committed  bool                   // Whether the transaction was committed
-    readValues map[string]interface{} // Values read during the transaction
-}
-
 // TransactionInfo represents the state of a transaction
 type TransactionInfo struct {
     State      TransactionState
