@@ -4,6 +4,7 @@ import (
 	"cs351/labrpc"
 	"sync/atomic"
 	"sync"
+	"time"
 )
 
 // Responses to the client
@@ -32,7 +33,6 @@ type Coordinator struct {
 	// Your fields here
     mu        sync.Mutex
 	txns      map[int]*TransactionContext // Transaction ID to TransactionContext
-    dead      int32 // Used to check if the Coordinator is killed
     responded map[int]bool // Track if a response has been sent for a transaction
 }
 
@@ -41,7 +41,6 @@ type Coordinator struct {
 // This may be called concurrently
 func (co *Coordinator) FinishTransaction(tid int) {
 	co.mu.Lock()
-	// Check if the transaction is already in progress
     ctx := &TransactionContext{
         transactionID: tid,
         state:         stateOperations,
@@ -57,45 +56,118 @@ func (co *Coordinator) FinishTransaction(tid int) {
 }
 
 // Run executes the 3PC protocol
-func (co *Coordinator) Run(ctx *txnContext) {
-    args := &RPCArgs{Tid: ctx.TransactionID}
+func (co *Coordinator) Run(ctx *TransactionContext) {
+    args := &RPCArgs{Tid: ctx.transactionID}
 
     // Prepare phase
+
     for i := range co.servers {
         var rep PrepareReply
 		ok := co.sendPrepare(i, args, &rep)
+		// Check if the server is reachable
         if !ok {
-            ctx.voteNo[i] = true
+            ctx.votesNo[i] = true
             continue
         }
+		// Check if the server has relevant operations
         if !rep.Relevant {
             continue
         }
+		// Check if the server voted Yes
+		// If it did, add the keys to the lockedKeys
         if rep.VoteYes {
-            ctx.voteYes[i] = true
-            ctx.keys = append(ctx.keys, rep.Keys...)
+            ctx.votesYes[i] = true
+            ctx.lockedKeys = append(ctx.lockedKeys, rep.Keys...)
         } else {
-            ctx.voteNo[i] = true
+            ctx.votesNo[i] = true
         }
     }
-    if len(ctx.voteNo) > 0 {
-        co.broadcastAbort(ctx)
+	// Check if all servers voted Yes
+	// If not, cast aborts
+    if len(ctx.votesNo) > 0 {
+        co.castAborts(ctx)
         return
     }
     ctx.state = stateVotedYes
 
     // PreCommit phase
+	
     if !co.preCommitPhase(ctx) {
-        co.broadcastAbort(ctx)
+        co.castAborts(ctx)
         return
     }
     ctx.state = statePreCommitted
 
     // Commit phase
     co.commitPhase(ctx)
-    co.sendResponse(ctx, true)
+    co.finalResponse(ctx, true)
 }
 
+
+// preCommitPhase handles the PreCommit phase of 3PC
+func (co *Coordinator) preCommitPhase(ctx *TransactionContext) bool {
+    args := &RPCArgs{Tid: ctx.transactionID}
+    for i := range co.servers {
+		// Check if the server has already acknowledged PreCommit or if it voted No
+        if ctx.preCommitAcks[i] || !ctx.votesYes[i] {
+            continue
+        }
+		ok := co.sendPreCommit(i, args)
+        if !ok {
+            return false
+        }
+        ctx.preCommitAcks[i] = true
+    }
+    return true
+}
+
+
+// commitPhase handles the Commit phase of 3PC
+func (co *Coordinator) commitPhase(ctx *TransactionContext) {
+    args := &RPCArgs{Tid: ctx.transactionID}
+    for i := range co.servers {
+		// Check if the server has already acknowledged Commit or if it voted No
+        if ctx.commitAcks[i] || !ctx.votesYes[i] {
+            continue
+        }
+        var rep CommitReply
+
+		for !co.sendCommit(i, args, &rep) {
+            time.Sleep(10 * time.Millisecond)
+        }
+
+        for k, v := range rep.ReadValues {
+            ctx.readKeyValues[k] = v
+        }
+        ctx.commitAcks[i] = true
+    }
+}
+
+
+// castAborts sends Abort messages to all relevant servers
+func (co *Coordinator) castAborts(ctx *TransactionContext) {
+    args := &RPCArgs{Tid: ctx.transactionID}
+	
+    for i := range co.servers {
+		co.sendAbort(i, args)
+    }
+    ctx.state = stateAborted
+    co.finalResponse(ctx, false)
+}
+
+// finalResponse sends the final response to the client
+func (co *Coordinator) finalResponse(ctx *TransactionContext, committed bool) {
+    co.mu.Lock()
+    defer co.mu.Unlock()
+    if !co.responded[ctx.transactionID] {
+        co.responded[ctx.transactionID] = true
+        co.respChan <- ResponseMsg{
+            tid:        ctx.transactionID,
+            committed:  committed,
+            readValues: ctx.readKeyValues,
+        }
+    }
+}
 
 // Initialize new Coordinator
 //
@@ -107,15 +179,120 @@ func MakeCoordinator(servers []*labrpc.ClientEnd, respChan chan ResponseMsg) *Co
 		servers:  servers,
 		respChan: respChan,
 		// Initialize other fields here
-		relevant: make(map[int]map[int]bool),
-		readVals: make(map[int]map[string]interface{}),
 		txns:      make(map[int]*TransactionContext),
-        responded: make(map[int]bool),
-    }
+		responded: make(map[int]bool),
+	}
     go co.recover()
     return co
 }
 
+// recover is called when the Coordinator starts up and helps trigger recovery
+func (co *Coordinator) recover() {
+
+    allData := make(map[int]map[int]TransactionInfo)
+	// Query all servers for transaction information
+    for i := range co.servers {
+        var q QueryReply
+		
+		for !co.sendQuery(i, &q) {
+            time.Sleep(10 * time.Millisecond)
+        }
+
+        for tid, info := range q.Transactions {
+            if allData[tid] == nil {
+                allData[tid] = make(map[int]TransactionInfo)
+            }
+            allData[tid][i] = info
+        }
+    }
+	
+    for tid, byServer := range allData {
+        done := true
+        for _, info := range byServer {
+            if info.State != stateAborted && info.State != stateCommitted {
+                done = false
+                break
+            }
+        }
+        if done {
+            continue
+        }
+
+        ctx := &TransactionContext{
+            transactionID: tid,
+            votesYes:       make(map[int]bool),
+            preCommitAcks:  make(map[int]bool),
+            commitAcks:     make(map[int]bool),
+            readKeyValues:    make(map[string]interface{}),
+        }
+
+        abort := false
+		// Iterate over all servers and check their state
+        for srv, info := range byServer {
+            switch info.State {
+			case stateVotedYes:
+                ctx.votesYes[srv] = true
+                ctx.lockedKeys = append(ctx.lockedKeys, info.Keys...)
+            case stateVotedNo, stateAborted:
+                abort = true
+            case statePreCommitted:
+                ctx.votesYes[srv] = true
+                ctx.preCommitAcks[srv] = true
+                ctx.lockedKeys = append(ctx.lockedKeys, info.Keys...)
+            case stateCommitted:
+                ctx.votesYes[srv] = true
+                ctx.preCommitAcks[srv] = true
+                ctx.commitAcks[srv] = true
+                ctx.lockedKeys = append(ctx.lockedKeys, info.Keys...)
+            }
+        }
+        co.mu.Lock()
+        co.txns[tid] = ctx
+        co.mu.Unlock()
+        if abort {
+            go co.castAborts(ctx)
+            continue
+        }
+        go co.resume(ctx)
+    }
+}
+
+// resume is called when the Coordinator restarts
+func (co *Coordinator) resume(ctx *TransactionContext) {
+    tid := ctx.transactionID
+
+    co.mu.Lock()
+	// Check if the transaction has already been responded to
+    if co.responded[tid] {
+        co.mu.Unlock()
+        return
+    }
+    co.mu.Unlock()
+	// Check if the transaction is already in progress
+    if len(ctx.commitAcks) > 0 {
+        co.commitPhase(ctx)
+        co.finalResponse(ctx, true)
+        return
+    }
+	//	Check if the transaction is already aborted
+    if len(ctx.preCommitAcks) > 0 {
+        ctx.state = statePreCommitted
+        co.commitPhase(ctx)
+        co.finalResponse(ctx, true)
+        return
+    }
+	// Check if the transaction is already committed
+    if len(ctx.votesYes) == len(co.servers) {
+        ctx.state = stateVotedYes
+        if co.preCommitPhase(ctx) {
+            ctx.state = statePreCommitted
+            co.commitPhase(ctx)
+            co.finalResponse(ctx, true)
+        } else {
+            co.castAborts(ctx)
+        }
+    }
+}
 
 // Like in Raft, each send method returns true if the request succeeded and false if it timed out
 // They are guaranteed to return *unless* the handler function on the server side does not return
