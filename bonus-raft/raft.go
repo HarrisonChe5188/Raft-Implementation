@@ -608,7 +608,6 @@ func (rf *Raft) ticker() {
 func Make(peers []*labrpc.ClientEnd, me int, persister *Persister, applyCh chan ApplyMsg) *Raft {
     rf := &Raft{
         peers:             peers,
-        persister:         persister,
         me:                me,
         log:               []LogEntry{{}}, 
         votedFor:          -1,
