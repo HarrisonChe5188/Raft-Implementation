@@ -139,6 +139,9 @@ func (rf *Raft) persist() {
 	// e.Encode(rf.yyy)
 	// data := w.Bytes()
 	// rf.persister.SaveRaftState(data)
+	
+	// Persist current term and votedFor
+	// and log entries
 		w := new(bytes.Buffer)
 		e := labgob.NewEncoder(w)
 		e.Encode(rf.currentTerm)
@@ -167,11 +170,14 @@ func (rf *Raft) readPersist(data []byte) {
 	//   rf.xxx = xxx
 	//   rf.yyy = yyy
 	// }
+
+	// Decode the persisted state
 	r := bytes.NewBuffer(data)
     d := labgob.NewDecoder(r)
     var currentTerm int
     var votedFor int
     var log []LogEntry
+	
     if d.Decode(&currentTerm) != nil ||
        d.Decode(&votedFor) != nil ||
        d.Decode(&log) != nil {
@@ -608,6 +614,7 @@ func (rf *Raft) ticker() {
 func Make(peers []*labrpc.ClientEnd, me int, persister *Persister, applyCh chan ApplyMsg) *Raft {
     rf := &Raft{
         peers:             peers,
+        persister:         persister,
         me:                me,
         log:               []LogEntry{{}}, 
         votedFor:          -1,
@@ -625,7 +632,8 @@ func Make(peers []*labrpc.ClientEnd, me int, persister *Persister, applyCh chan 
     }
     rf.applyCond = sync.NewCond(&rf.mu)
 
-    // --- restore persisted state on restart ---
+	// Initialize the persistent state from the persister.
+    rf.readPersist(persister.ReadRaftState())
     go rf.ticker()
     return rf
 }
