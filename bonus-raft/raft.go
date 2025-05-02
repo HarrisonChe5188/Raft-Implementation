@@ -227,6 +227,8 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 		rf.currentTerm = args.Term
 		rf.state = Follower
 		rf.votedFor = -1
+		rf.persist()
+
 	}
 
 
@@ -243,6 +245,7 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 	// Grant vote if we haven't voted yet or already voted for the candidate, and the log is up-to-date.
 	if (rf.votedFor == -1 || rf.votedFor == args.CandidateId) && upToDate {
 		rf.votedFor = args.CandidateId
+		rf.persist()
 		reply.VoteGranted = true
 		rf.lastHeartbeat = time.Now()  // Reset heartbeat timer so we don't start an election.
 
@@ -311,6 +314,8 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 	if args.Term > rf.currentTerm {    // If term is greater, increment currentTerm and convert to follower.
 		rf.currentTerm = args.Term
 		rf.votedFor = -1
+		rf.persist()
+
 	}
 	rf.state = Follower
 	rf.lastHeartbeat = time.Now()
@@ -342,6 +347,7 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 			break
 		}
 	}
+	rf.persist()
 
 
 	// If leaderCommit > commitIndex, set commitIndex = min(leaderCommit, index of last new entry)
@@ -479,6 +485,8 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 		Command: command,
 	}
 	rf.log = append(rf.log, entry)
+	rf.persist()
+
 	index = len(rf.log) - 1
 	term = rf.currentTerm
 	
@@ -619,8 +627,6 @@ func Make(peers []*labrpc.ClientEnd, me int, persister *Persister, applyCh chan 
     rf.applyCond = sync.NewCond(&rf.mu)
 
     // --- restore persisted state on restart ---
-    rf.readPersist(persister.ReadRaftState())
-
     go rf.ticker()
     return rf
 }
