@@ -20,7 +20,10 @@ package raft
 import (
 	"sync"
 	"sync/atomic"
-
+	"time"
+	"bytes"
+	"cs351/labgob"
+	"math/rand"
 	"cs351/labrpc"
 )
 
@@ -136,7 +139,15 @@ func (rf *Raft) persist() {
 	// e.Encode(rf.yyy)
 	// data := w.Bytes()
 	// rf.persister.SaveRaftState(data)
-}
+		w := new(bytes.Buffer)
+		e := labgob.NewEncoder(w)
+		e.Encode(rf.currentTerm)
+		e.Encode(rf.votedFor)
+		e.Encode(rf.log)
+		data := w.Bytes()
+		rf.persister.SaveRaftState(data)
+	}
+
 
 // restore previously persisted state.
 func (rf *Raft) readPersist(data []byte) {
@@ -156,6 +167,20 @@ func (rf *Raft) readPersist(data []byte) {
 	//   rf.xxx = xxx
 	//   rf.yyy = yyy
 	// }
+	r := bytes.NewBuffer(data)
+    d := labgob.NewDecoder(r)
+    var currentTerm int
+    var votedFor int
+    var log []LogEntry
+    if d.Decode(&currentTerm) != nil ||
+       d.Decode(&votedFor) != nil ||
+       d.Decode(&log) != nil {
+        DPrintf("readPersist: failed to decode persisted state")
+    } else {
+        rf.currentTerm = currentTerm
+        rf.votedFor = votedFor
+        rf.log = log
+    }
 }
 
 // the service says it has created a snapshot that has
@@ -164,10 +189,6 @@ func (rf *Raft) readPersist(data []byte) {
 // that index. Raft should now trim its log as much as possible.
 func (rf *Raft) Snapshot(index int, snapshot []byte) {
 	// Your code here (4D).
-	Term         int   		  // candidates term
-	CandidateId  int 		  // candidate requesting vote
-	LastLogIndex int          // index of candidates last log entry
-	LastLogTerm  int		  // term of candidates last log entry
 }
 
 
@@ -196,7 +217,6 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 	// Your code here (4A, 4B).
 	rf.mu.Lock()
 	defer rf.mu.Unlock()
-	fmt.Printf("[My index is %d] Received RequestVote from %d for term %d (current term: %d)\n", rf.me, args.CandidateId, args.Term, rf.currentTerm)
 
 	if args.Term < rf.currentTerm {     // Reject if the candidate's term is older.
 		reply.Term = rf.currentTerm
@@ -204,7 +224,6 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 		return
 	}
 	if args.Term > rf.currentTerm {    // If candidate's term is greater, update our term and become follower.
-		fmt.Printf("[This is me %d] Updating term from %d to %d and becoming Follower\n", rf.me, rf.currentTerm, args.Term)
 		rf.currentTerm = args.Term
 		rf.state = Follower
 		rf.votedFor = -1
@@ -226,11 +245,9 @@ func (rf *Raft) RequestVote(args *RequestVoteArgs, reply *RequestVoteReply) {
 		rf.votedFor = args.CandidateId
 		reply.VoteGranted = true
 		rf.lastHeartbeat = time.Now()  // Reset heartbeat timer so we don't start an election.
-		fmt.Printf("[This is me %d] Granted vote to %d for term %d\n", rf.me, args.CandidateId, args.Term)
 
 	} else {
 		reply.VoteGranted = false
-		fmt.Printf("[This is me %d] Denied vote to %d for term %d\n", rf.me, args.CandidateId, args.Term)
 
 	}
 	reply.Term = rf.currentTerm
@@ -335,7 +352,6 @@ func (rf *Raft) AppendEntries(args *AppendEntriesArgs, reply *AppendEntriesReply
 	rf.applyEntries()
 
 	reply.Success = true
-	fmt.Printf("[This is me %d] AppendEntries successful from leader %d, log now has %d entries, commitIndex = %d\n", rf.me, args.LeaderId, len(rf.log), rf.commitIndex)
 	reply.Term = rf.currentTerm
 }
 
@@ -456,7 +472,6 @@ func (rf *Raft) Start(command interface{}) (int, int, bool) {
 	term = rf.currentTerm
 	isLeader = true
 	
-	fmt.Printf("[This is me %d] Start() appending new command at index %d, term %d\n", rf.me, index, term)
 
 	// Append the new command to the log.
 	entry := LogEntry{
@@ -506,12 +521,10 @@ func (rf *Raft) ticker() {
 		now := time.Now()
 		// If leader: if it's time to send heartbeats.
 		if rf.state == Leader && now.Sub(rf.lastHeartbeat) >= rf.heartbeatInterval {
-			fmt.Printf("[Ticker] Server %d (Leader) sending heartbeats\n", rf.me)
 			rf.mu.Unlock()
 			rf.heartbeats()
 		} else if rf.state != Leader && now.Sub(rf.lastHeartbeat) >= rf.electionTimeout {
 			// Election timeout: start election if not leader.
-			fmt.Printf("[Ticker] Server %d election timeout; starting election for term %d\n", rf.me, rf.currentTerm+1)
 			rf.state = Candidate
 			rf.currentTerm++
 			rf.votedFor = rf.me
@@ -524,8 +537,7 @@ func (rf *Raft) ticker() {
 			} else {
 				lastTerm = 0
 			}
-			fmt.Printf("[Ticker] Server %d transitioning to Candidate for term %d, lastLogIndex=%d, lastLogTerm=%d\n",
-				rf.me, currentTerm, lastIndex, lastTerm)
+		
 			rf.lastHeartbeat = time.Now() // Reset timer.
 			rf.mu.Unlock()
 
@@ -550,32 +562,21 @@ func (rf *Raft) ticker() {
 						
 						// If state changed during RPC, then ignore this vote.
 						if rf.state != Candidate || currentTerm != rf.currentTerm {
-							fmt.Printf("[Ticker] Server %d ignoring reply from peer %d due to state change (State: %s, Term: %d)\n",
-								rf.me, i, rf.state, rf.currentTerm)
 							return
 						}
 						if reply.VoteGranted {
 							votes++
-							fmt.Printf("[Ticker] Server %d received vote from peer %d (Total votes: %d)\n",
-								rf.me, i, votes)
 							if votes > len(rf.peers)/2 && rf.state == Candidate {
-								fmt.Printf("[Ticker] Server %d wins election for term %d and becomes Leader\n",
-									rf.me, currentTerm)
 								rf.state = Leader
 								rf.lastHeartbeat = time.Now()
 							}
 						} else if reply.Term > rf.currentTerm {
-							fmt.Printf("[Ticker] Server %d received higher term (%d) from peer %d; stepping down to Follower\n",
-								rf.me, reply.Term, i)
 							rf.currentTerm = reply.Term
 							rf.state = Follower
 							rf.votedFor = -1
 						} else {
-							fmt.Printf("[Ticker] Server %d did not receive vote from peer %d (reply: %+v)\n",
-								rf.me, i, reply)
 						}
 					} else {
-						fmt.Printf("[Ticker] Server %d did not receive vote response from peer %d\n", rf.me, i)
 					}
 				}(i)
 			}
@@ -596,27 +597,30 @@ func (rf *Raft) ticker() {
 // tester or service expects Raft to send ApplyMsg messages.
 // Make() must return quickly, so it should start goroutines
 // for any long-running work.
-func Make(peers []*labrpc.ClientEnd, me int, applyCh chan ApplyMsg) *Raft {
-	// Initalize the raft peer
-	rf := &Raft{
-		peers:             peers,
-		me:                me,
-		applyCh:           applyCh,
-		log:               []LogEntry{{}}, 
-		votedFor:          -1,
-		state:             Follower,
-		lastHeartbeat:     time.Now(),
-		electionTimeout:   time.Duration(300+rand.Intn(200)) * time.Millisecond,
-		heartbeatInterval: 100 * time.Millisecond,
-	}
-	// Initialize nextIndex and matchIndex.
-	rf.nextIndex = make([]int, len(peers))
-	rf.matchIndex = make([]int, len(peers))
-	for i := range peers {
-		rf.nextIndex[i] = len(rf.log) 
-		rf.matchIndex[i] = 0
-	}
-	rf.applyCond = sync.NewCond(&rf.mu)
-	go rf.ticker()
-	return rf
+func Make(peers []*labrpc.ClientEnd, me int, persister *Persister, applyCh chan ApplyMsg) *Raft {
+    rf := &Raft{
+        peers:             peers,
+        persister:         persister,
+        me:                me,
+        log:               []LogEntry{{}}, 
+        votedFor:          -1,
+        state:             Follower,
+        lastHeartbeat:     time.Now(),
+        electionTimeout:   time.Duration(300+rand.Intn(200)) * time.Millisecond,
+        heartbeatInterval: 100 * time.Millisecond,
+        applyCh:           applyCh,
+    }
+    rf.nextIndex = make([]int, len(peers))
+    rf.matchIndex = make([]int, len(peers))
+    for i := range peers {
+        rf.nextIndex[i] = len(rf.log)
+        rf.matchIndex[i] = 0
+    }
+    rf.applyCond = sync.NewCond(&rf.mu)
+
+    // --- restore persisted state on restart ---
+    rf.readPersist(persister.ReadRaftState())
+
+    go rf.ticker()
+    return rf
 }
